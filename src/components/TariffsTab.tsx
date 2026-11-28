@@ -104,6 +104,11 @@ function emptyForm(): TariffFormState {
   };
 }
 
+let nextContribSeq = 1;
+function makeContribId(): string {
+  return `contrib_${nextContribSeq++}`;
+}
+
 function formatContribAmount(val: number, kind: TariffContributionKind): string {
   return val.toFixed(kind === 'monthly' ? 2 : 5);
 }
@@ -115,7 +120,7 @@ function buildFormFromTariff(
     label: string;
     startDate: string;
     endDate: string;
-    freshContribPrefix?: string;
+    freshContribIds?: boolean;
   }
 ): TariffFormState {
   const tc = { ...DEFAULT_TEMPO_CONFIG, ...(item.tempoConfig ?? {}) };
@@ -124,9 +129,7 @@ function buildFormFromTariff(
   const existingContribs: TariffFormContributionRow[] = (item.contributions ?? []).map((c, idx) => {
     const vat = c.vatRatePct ?? DEFAULT_VAT_RATE_PCT;
     return {
-      id: overrides.freshContribPrefix
-        ? `${overrides.freshContribPrefix}_${idx + 1}`
-        : c.id || `contrib_${idx + 1}`,
+      id: overrides.freshContribIds ? makeContribId() : c.id || `contrib_${idx + 1}`,
       name: c.name,
       kind: c.kind,
       amountEur: formatContribAmount(c.amountHtEur, c.kind),
@@ -278,7 +281,7 @@ export function TariffsTab({ data, onRefresh }: TariffsTabProps) {
         label: `${item.label} (${t('tariffs.copySuffix')})`,
         startDate: today,
         endDate: '',
-        freshContribPrefix: `contrib_${Date.now().toString(36)}`,
+        freshContribIds: true,
       })
     );
     setShowForm(true);
@@ -288,13 +291,12 @@ export function TariffsTab({ data, onRefresh }: TariffsTabProps) {
   function startNew() {
     const base = emptyForm();
     if (activeTariff) {
-      const stamp = Date.now().toString(36);
       base.vatRatePct = String(activeTariff.vatRatePct ?? DEFAULT_VAT_RATE_PCT);
       base.subscriptionVatRatePct = String(
         activeTariff.subscriptionVatRatePct ?? DEFAULT_SUBSCRIPTION_VAT_RATE_PCT
       );
-      base.contributions = (activeTariff.contributions ?? []).map((c, idx) => ({
-        id: `contrib_${stamp}_${idx + 1}`,
+      base.contributions = (activeTariff.contributions ?? []).map((c) => ({
+        id: makeContribId(),
         name: c.name,
         kind: c.kind,
         amountEur: formatContribAmount(c.amountHtEur, c.kind),
@@ -381,12 +383,11 @@ export function TariffsTab({ data, onRefresh }: TariffsTabProps) {
   }
 
   function addContributionRow(preset: 'accise' | 'cta' | 'custom') {
-    const uid = `contrib_${Date.now().toString(36)}_${form.contributions.length + 1}`;
+    const uid = makeContribId();
     const formatPresetAmount = (htVal: number, vat: number, kind: TariffContributionKind) => {
-      const decimals = kind === 'monthly' ? 2 : 4;
       return form.inputTaxMode === 'HT'
-        ? htVal.toFixed(kind === 'per_kwh' && htVal === 0.02998 ? 5 : decimals)
-        : contributionHtToTtc(htVal, vat).toFixed(decimals);
+        ? formatContribAmount(htVal, kind)
+        : formatContribAmount(contributionHtToTtc(htVal, vat), kind);
     };
 
     const nextRow: TariffFormContributionRow =
