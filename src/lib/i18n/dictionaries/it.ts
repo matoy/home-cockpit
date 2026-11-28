@@ -1071,6 +1071,8 @@ export const it: Record<TranslationKey, string> = {
   'tariffs.contributionsCardTitle': 'Oneri & Imposte:',
   'tariffs.simIncludesTaxesNote':
     'Include imposte variabili (€/kWh) e quote fisse riproporzionate ({fixed} €) del piano attivo.',
+  'tariffs.duplicateBtn': 'Duplica questo periodo tariffario',
+  'tariffs.copySuffix': 'copia',
 
   // Backup
   'backup.title': 'Backup & Ripristino Compresso (.json.gz)',

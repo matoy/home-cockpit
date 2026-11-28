@@ -1078,6 +1078,8 @@ export const fr = {
   'tariffs.contributionsCardTitle': 'Contributions & Taxes :',
   'tariffs.simIncludesTaxesNote':
     'Inclut les taxes variables (€/kWh) et fixes proratisées ({fixed} €) de la période active.',
+  'tariffs.duplicateBtn': 'Dupliquer cette période tarifaire',
+  'tariffs.copySuffix': 'copie',
 
   // Sauvegarde & Restauration (BackupRestoreCard)
   'backup.title': 'Sauvegarde & Restauration compressée (.json.gz)',

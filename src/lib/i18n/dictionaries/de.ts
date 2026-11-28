@@ -1071,6 +1071,8 @@ export const de: Record<TranslationKey, string> = {
   'tariffs.contributionsCardTitle': 'Abgaben & Steuern:',
   'tariffs.simIncludesTaxesNote':
     'Enthält variable (€/kWh) Steuern und anteilige Fixkosten ({fixed} €) des aktiven Tarifs.',
+  'tariffs.duplicateBtn': 'Diese Tarifperiode duplizieren',
+  'tariffs.copySuffix': 'Kopie',
 
   // Backup
   'backup.title': 'Komprimiertes Backup & Wiederherstellung (.json.gz)',

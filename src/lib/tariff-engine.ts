@@ -1,4 +1,5 @@
 import type {
+  ContributionCostBreakdownItem,
   EnergyMode,
   EnergySource,
   HcSlot,
@@ -466,6 +467,144 @@ export function subtractOneDay(yyyyMmDd: string): string {
   const dt = new Date(Date.UTC(y, m - 1, d));
   dt.setUTCDate(dt.getUTCDate() - 1);
   return dt.toISOString().slice(0, 10);
+}
+
+export function addOneDay(yyyyMmDd: string): string {
+  const [y, m, d] = yyyyMmDd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+function parisMidnightUtcMs(yyyyMmDd: string): number {
+  const [y, m, d] = yyyyMmDd.split('-').map(Number);
+  const utcMidnight = Date.UTC(y, m - 1, d, 0, 0, 0);
+  const { timeStr } = getParisDateAndTime(new Date(utcMidnight));
+  const offsetHours = Number(timeStr.slice(0, 2));
+  const safeOffsetHours = Number.isFinite(offsetHours) && offsetHours <= 4 ? offsetHours : 1;
+  return utcMidnight - safeOffsetHours * 3_600_000;
+}
+
+export interface ProratedFixedCostsResult {
+  subscriptionCostEur: number;
+  subscriptionCostHtEur: number;
+  fixedContributionsCostEur: number;
+  fixedContributionsCostHtEur: number;
+  fixedContributionsBreakdown: ContributionCostBreakdownItem[];
+}
+
+/**
+ * Proratise jour par jour l'abonnement mensuel et les contributions fixes (€/mois)
+ * selon la période tarifaire active à chaque date de la plage [startMs, endMs] (Europe/Paris).
+ */
+export function computeProratedFixedCosts(params: {
+  startMs: number;
+  endMs: number;
+  effectiveHours: number;
+  tariffs: TariffPeriodRecord[];
+}): ProratedFixedCostsResult {
+  const { startMs, endMs, effectiveHours, tariffs } = params;
+  if (tariffs.length === 0 || effectiveHours <= 0 || endMs < startMs) {
+    return {
+      subscriptionCostEur: 0,
+      subscriptionCostHtEur: 0,
+      fixedContributionsCostEur: 0,
+      fixedContributionsCostHtEur: 0,
+      fixedContributionsBreakdown: [],
+    };
+  }
+
+  const totalMonthFactor = effectiveHours / 24 / 30.4375;
+  const startDateStr = getParisDateAndTime(new Date(startMs)).dateStr;
+  const endDateStr = getParisDateAndTime(new Date(endMs)).dateStr;
+
+  const daySlices: Array<{ dateStr: string; ms: number }> = [];
+  if (startDateStr === endDateStr) {
+    daySlices.push({ dateStr: startDateStr, ms: Math.max(1, endMs - startMs) });
+  } else {
+    let curDate = startDateStr;
+    let guard = 0;
+    while (curDate <= endDateStr && guard < 2000) {
+      const dayStart = parisMidnightUtcMs(curDate);
+      const nextDate = addOneDay(curDate);
+      const dayEnd = parisMidnightUtcMs(nextDate);
+      const overlap = Math.max(0, Math.min(endMs, dayEnd) - Math.max(startMs, dayStart));
+      if (overlap > 0) {
+        daySlices.push({ dateStr: curDate, ms: overlap });
+      }
+      curDate = nextDate;
+      guard++;
+    }
+    if (daySlices.length === 0) {
+      daySlices.push({ dateStr: endDateStr, ms: 1 });
+    }
+  }
+
+  const totalSliceMs = daySlices.reduce((sum, s) => sum + s.ms, 0) || 1;
+
+  let subTtcAcc = 0;
+  let subHtAcc = 0;
+  let fixedTtcAcc = 0;
+  let fixedHtAcc = 0;
+  const fixedMap = new Map<
+    string,
+    { id: string; name: string; vatRatePct: number; costHtEur: number; costTtcEur: number }
+  >();
+
+  for (const slice of daySlices) {
+    const tariff = findTariffForDate(slice.dateStr, tariffs);
+    if (!tariff) continue;
+    const factor = totalMonthFactor * (slice.ms / totalSliceMs);
+    const subTtc = tariff.monthlySubscriptionEur ?? 0;
+    const subVat = tariff.subscriptionVatRatePct ?? DEFAULT_SUBSCRIPTION_VAT_RATE_PCT;
+    subTtcAcc += factor * subTtc;
+    subHtAcc += factor * subscriptionTtcToHt(subTtc, subVat);
+
+    if (tariff.contributions?.length) {
+      for (const c of tariff.contributions) {
+        if (c.kind !== 'monthly' || !Number.isFinite(c.amountHtEur) || c.amountHtEur <= 0) {
+          continue;
+        }
+        const vatPct =
+          Number.isFinite(c.vatRatePct) && c.vatRatePct >= 0 ? c.vatRatePct : DEFAULT_VAT_RATE_PCT;
+        const htDelta = factor * c.amountHtEur;
+        const ttcDelta = factor * contributionHtToTtc(c.amountHtEur, vatPct);
+        fixedHtAcc += htDelta;
+        fixedTtcAcc += ttcDelta;
+
+        const key = `${c.name.trim().toLowerCase()}|${vatPct}`;
+        const existing = fixedMap.get(key);
+        if (existing) {
+          existing.costHtEur += htDelta;
+          existing.costTtcEur += ttcDelta;
+        } else {
+          fixedMap.set(key, {
+            id: c.id,
+            name: c.name,
+            vatRatePct: vatPct,
+            costHtEur: htDelta,
+            costTtcEur: ttcDelta,
+          });
+        }
+      }
+    }
+  }
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    subscriptionCostEur: round2(subTtcAcc),
+    subscriptionCostHtEur: round2(subHtAcc),
+    fixedContributionsCostEur: round2(fixedTtcAcc),
+    fixedContributionsCostHtEur: round2(fixedHtAcc),
+    fixedContributionsBreakdown: Array.from(fixedMap.values()).map((item) => ({
+      id: item.id,
+      name: item.name,
+      kind: 'monthly',
+      costHtEur: round2(item.costHtEur),
+      costTtcEur: round2(item.costTtcEur),
+      vatRatePct: item.vatRatePct,
+    })),
+  };
 }
 
 /**

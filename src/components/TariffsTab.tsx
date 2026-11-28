@@ -12,6 +12,7 @@ import {
   Scale,
   Calendar,
   Receipt,
+  Copy,
 } from 'lucide-react';
 import {
   contributionHtToTtc,
@@ -100,6 +101,62 @@ function emptyForm(): TariffFormState {
       DEFAULT_SUBSCRIPTION_VAT_RATE_PCT
     ).toFixed(2),
     contributions: [],
+  };
+}
+
+function formatContribAmount(val: number, kind: TariffContributionKind): string {
+  return val.toFixed(kind === 'monthly' ? 2 : 5);
+}
+
+function buildFormFromTariff(
+  item: TariffPeriodRecord,
+  overrides: {
+    id: number | null;
+    label: string;
+    startDate: string;
+    endDate: string;
+    freshContribPrefix?: string;
+  }
+): TariffFormState {
+  const tc = { ...DEFAULT_TEMPO_CONFIG, ...(item.tempoConfig ?? {}) };
+  const vatPct = item.vatRatePct ?? DEFAULT_VAT_RATE_PCT;
+  const subVatPct = item.subscriptionVatRatePct ?? DEFAULT_SUBSCRIPTION_VAT_RATE_PCT;
+  const existingContribs: TariffFormContributionRow[] = (item.contributions ?? []).map((c, idx) => {
+    const vat = c.vatRatePct ?? DEFAULT_VAT_RATE_PCT;
+    return {
+      id: overrides.freshContribPrefix
+        ? `${overrides.freshContribPrefix}_${idx + 1}`
+        : c.id || `contrib_${idx + 1}`,
+      name: c.name,
+      kind: c.kind,
+      amountEur: formatContribAmount(c.amountHtEur, c.kind),
+      vatRatePct: String(vat),
+    };
+  });
+  return {
+    id: overrides.id,
+    label: overrides.label,
+    startDate: overrides.startDate,
+    endDate: overrides.endDate,
+    mode: item.mode,
+    inputTaxMode: 'HT',
+    vatRatePct: String(vatPct),
+    subscriptionVatRatePct: String(subVatPct),
+    baseRateEur: kwhTtcToHt(item.baseRateEur ?? 0.2016, vatPct).toFixed(4),
+    hpRateEur: kwhTtcToHt(item.hpRateEur ?? 0.2146, vatPct).toFixed(4),
+    hcRateEur: kwhTtcToHt(item.hcRateEur ?? 0.1696, vatPct).toFixed(4),
+    hcSlots: item.hcSlots?.length ? item.hcSlots : [{ start: '22:00', end: '06:00' }],
+    blueHpRateEur: kwhTtcToHt(tc.blueHpRateEur, vatPct).toFixed(4),
+    blueHcRateEur: kwhTtcToHt(tc.blueHcRateEur, vatPct).toFixed(4),
+    whiteHpRateEur: kwhTtcToHt(tc.whiteHpRateEur, vatPct).toFixed(4),
+    whiteHcRateEur: kwhTtcToHt(tc.whiteHcRateEur, vatPct).toFixed(4),
+    redHpRateEur: kwhTtcToHt(tc.redHpRateEur, vatPct).toFixed(4),
+    redHcRateEur: kwhTtcToHt(tc.redHcRateEur, vatPct).toFixed(4),
+    monthlySubscriptionEur: subscriptionTtcToHt(
+      item.monthlySubscriptionEur ?? 0,
+      subVatPct
+    ).toFixed(2),
+    contributions: existingContribs,
   };
 }
 
@@ -201,48 +258,50 @@ export function TariffsTab({ data, onRefresh }: TariffsTabProps) {
   ]);
 
   function startEdit(item: TariffPeriodRecord) {
-    const tc = { ...DEFAULT_TEMPO_CONFIG, ...(item.tempoConfig ?? {}) };
-    const existingContribs: TariffFormContributionRow[] = (item.contributions ?? []).map((c, idx) => {
-      const decimals = c.kind === 'monthly' ? 2 : 4;
-      const vat = c.vatRatePct ?? DEFAULT_VAT_RATE_PCT;
-      return {
-        id: c.id || `contrib_${idx + 1}`,
-        name: c.name,
-        kind: c.kind,
-        amountEur: contributionHtToTtc(c.amountHtEur, vat).toFixed(decimals),
-        vatRatePct: String(vat),
-      };
-    });
-    setForm({
-      id: item.id,
-      label: item.label,
-      startDate: item.startDate,
-      endDate: item.endDate ?? '',
-      mode: item.mode,
-      inputTaxMode: 'TTC',
-      vatRatePct: String(item.vatRatePct ?? DEFAULT_VAT_RATE_PCT),
-      subscriptionVatRatePct: String(
-        item.subscriptionVatRatePct ?? DEFAULT_SUBSCRIPTION_VAT_RATE_PCT
-      ),
-      baseRateEur: String(item.baseRateEur ?? 0.2016),
-      hpRateEur: String(item.hpRateEur ?? 0.2146),
-      hcRateEur: String(item.hcRateEur ?? 0.1696),
-      hcSlots: item.hcSlots?.length ? item.hcSlots : [{ start: '22:00', end: '06:00' }],
-      blueHpRateEur: String(tc.blueHpRateEur),
-      blueHcRateEur: String(tc.blueHcRateEur),
-      whiteHpRateEur: String(tc.whiteHpRateEur),
-      whiteHcRateEur: String(tc.whiteHcRateEur),
-      redHpRateEur: String(tc.redHpRateEur),
-      redHcRateEur: String(tc.redHcRateEur),
-      monthlySubscriptionEur: String(item.monthlySubscriptionEur ?? 0),
-      contributions: existingContribs,
-    });
+    setForm(
+      buildFormFromTariff(item, {
+        id: item.id,
+        label: item.label,
+        startDate: item.startDate,
+        endDate: item.endDate ?? '',
+      })
+    );
+    setShowForm(true);
+    setError(null);
+  }
+
+  function startDuplicate(item: TariffPeriodRecord) {
+    const today = new Date().toISOString().slice(0, 10);
+    setForm(
+      buildFormFromTariff(item, {
+        id: null,
+        label: `${item.label} (${t('tariffs.copySuffix')})`,
+        startDate: today,
+        endDate: '',
+        freshContribPrefix: `contrib_${Date.now().toString(36)}`,
+      })
+    );
     setShowForm(true);
     setError(null);
   }
 
   function startNew() {
-    setForm(emptyForm());
+    const base = emptyForm();
+    if (activeTariff) {
+      const stamp = Date.now().toString(36);
+      base.vatRatePct = String(activeTariff.vatRatePct ?? DEFAULT_VAT_RATE_PCT);
+      base.subscriptionVatRatePct = String(
+        activeTariff.subscriptionVatRatePct ?? DEFAULT_SUBSCRIPTION_VAT_RATE_PCT
+      );
+      base.contributions = (activeTariff.contributions ?? []).map((c, idx) => ({
+        id: `contrib_${stamp}_${idx + 1}`,
+        name: c.name,
+        kind: c.kind,
+        amountEur: formatContribAmount(c.amountHtEur, c.kind),
+        vatRatePct: String(c.vatRatePct ?? DEFAULT_VAT_RATE_PCT),
+      }));
+    }
+    setForm(base);
     setShowForm(true);
     setError(null);
   }
@@ -297,12 +356,11 @@ export function TariffsTab({ data, onRefresh }: TariffsTabProps) {
       const val = Number(row.amountEur);
       if (!Number.isFinite(val) || val < 0) return row;
       const rowVat = parseNonNeg(row.vatRatePct, DEFAULT_VAT_RATE_PCT);
-      const decimals = row.kind === 'monthly' ? 2 : 4;
       const nextAmount =
         nextMode === 'TTC'
           ? contributionHtToTtc(val, rowVat)
           : contributionTtcToHt(val, rowVat);
-      return { ...row, amountEur: nextAmount.toFixed(decimals) };
+      return { ...row, amountEur: formatContribAmount(nextAmount, row.kind) };
     });
 
     setForm({
@@ -386,14 +444,13 @@ export function TariffsTab({ data, onRefresh }: TariffsTabProps) {
   function formatContribEquivHint(row: TariffFormContributionRow): string {
     const val = parseNonNeg(row.amountEur, 0);
     const vat = parseNonNeg(row.vatRatePct, DEFAULT_VAT_RATE_PCT);
-    const decimals = row.kind === 'monthly' ? 2 : 4;
     if (form.inputTaxMode === 'HT') {
-      const converted = contributionHtToTtc(val, vat).toFixed(decimals);
+      const converted = formatContribAmount(contributionHtToTtc(val, vat), row.kind);
       return row.kind === 'monthly'
         ? t('tariffs.equivTtcMonth', { value: converted })
         : t('tariffs.equivTtcKwh', { value: converted });
     }
-    const converted = contributionTtcToHt(val, vat).toFixed(decimals);
+    const converted = formatContribAmount(contributionTtcToHt(val, vat), row.kind);
     return row.kind === 'monthly'
       ? t('tariffs.equivHtMonth', { value: converted })
       : t('tariffs.equivHtKwh', { value: converted });
@@ -1314,6 +1371,13 @@ export function TariffsTab({ data, onRefresh }: TariffsTabProps) {
                   </div>
 
                   <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => startDuplicate(tariffItem)}
+                      className="rounded-lg border border-slate-700 bg-slate-800/80 p-2 text-slate-300 hover:text-indigo-300"
+                      title={t('tariffs.duplicateBtn')}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       onClick={() => startEdit(tariffItem)}
                       className="rounded-lg border border-slate-700 bg-slate-800/80 p-2 text-slate-300 hover:text-white"

@@ -1,12 +1,12 @@
 import { extractCoverSummary } from './covers-utils';
 import {
   computeDewPointC,
+  computeProratedFixedCosts,
   computeReadingCost,
   contributionHtToTtc,
-  DEFAULT_SUBSCRIPTION_VAT_RATE_PCT,
   DEFAULT_VAT_RATE_PCT,
+  findTariffForDate,
   getParisDateAndTime,
-  subscriptionTtcToHt,
   summarizeTariffContributions,
 } from './tariff-engine';
 import { hasValidHumidityMeasurement, hasValidTempMeasurement } from './device-utils';
@@ -1455,12 +1455,15 @@ export function buildDashboardPayload(params: {
     standbyPowerW = round2(nightValues[idx]);
   }
 
-  const latestTariff = tariffs.length > 0 ? tariffs[tariffs.length - 1] : null;
-  const fallbackEnergyRate = latestTariff
-    ? latestTariff.baseRateEur ?? latestTariff.hpRateEur ?? 0.2016
+  const activeTariffForNow =
+    tariffs.length > 0
+      ? findTariffForDate(getParisDateAndTime(now).dateStr, tariffs) ?? tariffs[tariffs.length - 1]
+      : null;
+  const fallbackEnergyRate = activeTariffForNow
+    ? activeTariffForNow.baseRateEur ?? activeTariffForNow.hpRateEur ?? 0.2016
     : 0.2016;
-  const fallbackVarContribRate = latestTariff
-    ? summarizeTariffContributions(latestTariff.contributions).perKwhTtcEur
+  const fallbackVarContribRate = activeTariffForNow
+    ? summarizeTariffContributions(activeTariffForNow.contributions).perKwhTtcEur
     : 0;
   const effectiveRateEurPerKwh =
     periodEnergyKwh > 0
@@ -1471,60 +1474,34 @@ export function buildDashboardPayload(params: {
     (standbyPowerW / 1000) * 24 * 365 * effectiveRateEurPerKwh
   );
 
-  // Abonnement & contributions fixes proratisés sur la période
-  const prorationFactor = effectiveHours / 24 / 30.4375;
-  const subscriptionCostEur = latestTariff
-    ? round2(prorationFactor * (latestTariff.monthlySubscriptionEur ?? 0))
-    : 0;
-  const subscriptionCostHtEur = latestTariff
-    ? round2(
-        prorationFactor *
-          subscriptionTtcToHt(
-            latestTariff.monthlySubscriptionEur ?? 0,
-            latestTariff.subscriptionVatRatePct ?? DEFAULT_SUBSCRIPTION_VAT_RATE_PCT
-          )
-      )
-    : 0;
+  // Abonnement & contributions fixes proratisés jour par jour selon les tarifs actifs
+  const proratedFixed = computeProratedFixedCosts({
+    startMs,
+    endMs,
+    effectiveHours,
+    tariffs,
+  });
+  const subscriptionCostEur = proratedFixed.subscriptionCostEur;
+  const subscriptionCostHtEur = proratedFixed.subscriptionCostHtEur;
 
-  let fixedContribHtAcc = 0;
-  let fixedContribTtcAcc = 0;
-  const contributionsBreakdown: ContributionCostBreakdownItem[] = Array.from(
-    perKwhContribMap.values()
-  ).map((item) => ({
-    id: item.id,
-    name: item.name,
-    kind: 'per_kwh',
-    costHtEur: round2(item.costHtEur),
-    costTtcEur: round2(item.costTtcEur),
-    vatRatePct: item.vatRatePct,
-  }));
-
-  if (latestTariff?.contributions?.length) {
-    for (const c of latestTariff.contributions) {
-      if (c.kind !== 'monthly' || !Number.isFinite(c.amountHtEur) || c.amountHtEur <= 0) continue;
-      const vatPct =
-        Number.isFinite(c.vatRatePct) && c.vatRatePct >= 0 ? c.vatRatePct : DEFAULT_VAT_RATE_PCT;
-      const costHt = prorationFactor * c.amountHtEur;
-      const costTtc = prorationFactor * contributionHtToTtc(c.amountHtEur, vatPct);
-      fixedContribHtAcc += costHt;
-      fixedContribTtcAcc += costTtc;
-      contributionsBreakdown.push({
-        id: c.id,
-        name: c.name,
-        kind: 'monthly',
-        costHtEur: round2(costHt),
-        costTtcEur: round2(costTtc),
-        vatRatePct: vatPct,
-      });
-    }
-  }
+  const contributionsBreakdown: ContributionCostBreakdownItem[] = [
+    ...Array.from(perKwhContribMap.values()).map((item) => ({
+      id: item.id,
+      name: item.name,
+      kind: 'per_kwh' as const,
+      costHtEur: round2(item.costHtEur),
+      costTtcEur: round2(item.costTtcEur),
+      vatRatePct: item.vatRatePct,
+    })),
+    ...proratedFixed.fixedContributionsBreakdown,
+  ];
 
   const energyCostEur = round2(periodEnergyCostEur);
   const energyCostHtEur = round2(periodEnergyCostHtEur);
   const variableContributionsCostEur = round2(periodVarContribEur);
   const variableContributionsCostHtEur = round2(periodVarContribHtEur);
-  const fixedContributionsCostEur = round2(fixedContribTtcAcc);
-  const fixedContributionsCostHtEur = round2(fixedContribHtAcc);
+  const fixedContributionsCostEur = proratedFixed.fixedContributionsCostEur;
+  const fixedContributionsCostHtEur = proratedFixed.fixedContributionsCostHtEur;
   const contributionsCostEur = round2(variableContributionsCostEur + fixedContributionsCostEur);
   const contributionsCostHtEur = round2(
     variableContributionsCostHtEur + fixedContributionsCostHtEur
@@ -1627,9 +1604,9 @@ export function buildDashboardPayload(params: {
 
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const effectiveDays = effectiveHours / 24;
-  const monthlySub = latestTariff?.monthlySubscriptionEur ?? 0;
-  const monthlyFixedContribTtc = latestTariff
-    ? summarizeTariffContributions(latestTariff.contributions).monthlyTtcEur
+  const monthlySub = activeTariffForNow?.monthlySubscriptionEur ?? 0;
+  const monthlyFixedContribTtc = activeTariffForNow
+    ? summarizeTariffContributions(activeTariffForNow.contributions).monthlyTtcEur
     : 0;
   const projectedMonthEnergyKwh =
     periodEnergyKwh > 0 && effectiveDays > 0

@@ -1068,6 +1068,8 @@ export const en: Record<TranslationKey, string> = {
   'tariffs.contributionsCardTitle': 'Contributions & Taxes:',
   'tariffs.simIncludesTaxesNote':
     'Includes variable (€/kWh) taxes and prorated fixed charges ({fixed} €) from active plan.',
+  'tariffs.duplicateBtn': 'Duplicate this tariff period',
+  'tariffs.copySuffix': 'copy',
 
   // Backup
   'backup.title': 'Compressed Backup & Restore (.json.gz)',

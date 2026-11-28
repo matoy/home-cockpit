@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildDashboardPayload, detect24hBucketMinutes, resolveTimeWindow } from '@/lib/aggregator';
 import {
   computeHybridEnergyKwh,
+  computeProratedFixedCosts,
   computeReadingCost,
   contributionHtToTtc,
   contributionTtcToHt,
@@ -1018,5 +1019,79 @@ describe('tariff-engine & dashboard aggregator', () => {
     expect(totalTtc).toBeCloseTo(totalHt + totalVat, 2);
     // Projected month cost = (2.16 / 1 day * 31 days) + 12 (sub) + 3.6 (monthly CTA) = 82.56
     expect(payload.kpis.projectedMonthCostEur).toBeCloseTo(2.16 * 31 + 12 + 3.6, 1);
+  });
+
+  it('prorates monthly subscription and fixed contributions day-by-day across tariff boundaries', () => {
+    const tariffJan: TariffPeriodRecord = {
+      id: 1,
+      label: 'Plan Janvier',
+      startDate: '2026-01-01',
+      endDate: '2026-01-31',
+      mode: 'BASE',
+      baseRateEur: 0.2,
+      hpRateEur: null,
+      hcRateEur: null,
+      hcSlots: [],
+      monthlySubscriptionEur: 10.55, // 10.00 HT @ 5.5% TVA
+      vatRatePct: 20,
+      subscriptionVatRatePct: 5.5,
+      contributions: [
+        {
+          id: 'cta-jan',
+          name: 'CTA',
+          kind: 'monthly',
+          amountHtEur: 2.0,
+          vatRatePct: 5.5,
+        },
+      ],
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    const tariffFeb: TariffPeriodRecord = {
+      id: 2,
+      label: 'Plan Février',
+      startDate: '2026-02-01',
+      endDate: null,
+      mode: 'BASE',
+      baseRateEur: 0.18,
+      hpRateEur: null,
+      hcRateEur: null,
+      hcSlots: [],
+      monthlySubscriptionEur: 24.0, // 20.00 HT @ 20% TVA
+      vatRatePct: 20,
+      subscriptionVatRatePct: 20,
+      contributions: [
+        {
+          id: 'cta-feb',
+          name: 'CTA',
+          kind: 'monthly',
+          amountHtEur: 4.0,
+          vatRatePct: 20,
+        },
+      ],
+      createdAt: '2026-02-01T00:00:00.000Z',
+    };
+
+    // Exact 2 Paris days: 2026-01-31 00:00 Paris (2026-01-30T23:00Z) to 2026-02-02 00:00 Paris (2026-02-01T23:00Z)
+    const startMs = Date.parse('2026-01-30T23:00:00.000Z');
+    const endMs = Date.parse('2026-02-01T23:00:00.000Z');
+    const prorated = computeProratedFixedCosts({
+      startMs,
+      endMs,
+      effectiveHours: 48,
+      tariffs: [tariffJan, tariffFeb],
+    });
+
+    const oneDayMonthFactor = 1 / 30.4375;
+    const expectedSubTtc = oneDayMonthFactor * 10.55 + oneDayMonthFactor * 24.0;
+    const expectedSubHt = oneDayMonthFactor * 10.0 + oneDayMonthFactor * 20.0;
+    const expectedFixedTtc = oneDayMonthFactor * (2.0 * 1.055 + 4.0 * 1.2);
+    const expectedFixedHt = oneDayMonthFactor * (2.0 + 4.0);
+
+    expect(prorated.subscriptionCostEur).toBeCloseTo(expectedSubTtc, 2);
+    expect(prorated.subscriptionCostHtEur).toBeCloseTo(expectedSubHt, 2);
+    expect(prorated.fixedContributionsCostEur).toBeCloseTo(expectedFixedTtc, 2);
+    expect(prorated.fixedContributionsCostHtEur).toBeCloseTo(expectedFixedHt, 2);
+    // Distinct VAT rates on CTA (5.5% in Jan vs 20% in Feb) stay distinct in breakdown
+    expect(prorated.fixedContributionsBreakdown).toHaveLength(2);
   });
 });
