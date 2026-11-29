@@ -393,21 +393,21 @@ export function CustomRangePicker({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {/* Heure début */}
-              <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2 space-y-1.5">
+              <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 space-y-2">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-400 font-medium">{t('header.from')}</span>
                   <span className="font-mono text-slate-200">
                     {startDateObj ? shortDateFmt.format(startDateObj) : draft.startYmd}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
                   <select
                     aria-label={`${t('header.from')} HH`}
                     value={draft.startHour}
                     onChange={(e) =>
                       setDraft((prev) => ({ ...prev, startHour: Number(e.target.value) }))
                     }
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-mono text-white focus:border-indigo-500 focus:outline-none"
+                    className="w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-mono text-white focus:border-indigo-500 focus:outline-none"
                   >
                     {Array.from({ length: 24 }, (_, h) => (
                       <option key={h} value={h}>
@@ -426,43 +426,43 @@ export function CustomRangePicker({
                       const val = Math.min(59, Math.max(0, Number(e.target.value) || 0));
                       setDraft((prev) => ({ ...prev, startMinute: val }));
                     }}
-                    className="w-14 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-mono text-white focus:border-indigo-500 focus:outline-none"
+                    className="w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-center text-xs font-mono text-white focus:border-indigo-500 focus:outline-none"
                   />
-                  <div className="flex gap-0.5 ml-auto">
-                    {MINUTE_QUICK_CHIPS.map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setDraft((prev) => ({ ...prev, startMinute: m }))}
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-mono border transition ${
-                          draft.startMinute === m
-                            ? 'border-indigo-500/60 bg-indigo-500/20 text-indigo-200'
-                            : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        {pad2(m)}
-                      </button>
-                    ))}
-                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {MINUTE_QUICK_CHIPS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setDraft((prev) => ({ ...prev, startMinute: m }))}
+                      className={`w-full rounded-md py-1 text-center text-[11px] font-mono border transition ${
+                        draft.startMinute === m
+                          ? 'border-indigo-500/60 bg-indigo-500/20 text-indigo-200'
+                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {pad2(m)}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               {/* Heure fin */}
-              <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2 space-y-1.5">
+              <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 space-y-2">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-400 font-medium">{t('header.to')}</span>
                   <span className="font-mono text-slate-200">
                     {endDateObj ? shortDateFmt.format(endDateObj) : draft.endYmd}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
                   <select
                     aria-label={`${t('header.to')} HH`}
                     value={draft.endHour}
                     onChange={(e) =>
                       setDraft((prev) => ({ ...prev, endHour: Number(e.target.value) }))
                     }
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-mono text-white focus:border-indigo-500 focus:outline-none"
+                    className="w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-mono text-white focus:border-indigo-500 focus:outline-none"
                   >
                     {Array.from({ length: 24 }, (_, h) => (
                       <option key={h} value={h}>
@@ -481,24 +481,24 @@ export function CustomRangePicker({
                       const val = Math.min(59, Math.max(0, Number(e.target.value) || 0));
                       setDraft((prev) => ({ ...prev, endMinute: val }));
                     }}
-                    className="w-14 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-mono text-white focus:border-indigo-500 focus:outline-none"
+                    className="w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-center text-xs font-mono text-white focus:border-indigo-500 focus:outline-none"
                   />
-                  <div className="flex gap-0.5 ml-auto">
-                    {MINUTE_QUICK_CHIPS.map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setDraft((prev) => ({ ...prev, endMinute: m }))}
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-mono border transition ${
-                          draft.endMinute === m
-                            ? 'border-indigo-500/60 bg-indigo-500/20 text-indigo-200'
-                            : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        {pad2(m)}
-                      </button>
-                    ))}
-                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {MINUTE_QUICK_CHIPS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setDraft((prev) => ({ ...prev, endMinute: m }))}
+                      className={`w-full rounded-md py-1 text-center text-[11px] font-mono border transition ${
+                        draft.endMinute === m
+                          ? 'border-indigo-500/60 bg-indigo-500/20 text-indigo-200'
+                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {pad2(m)}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
