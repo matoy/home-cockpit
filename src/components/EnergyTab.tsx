@@ -28,6 +28,12 @@ import {
   Info,
 } from 'lucide-react';
 import { buildEnergyTimeSeriesCsv, triggerCsvDownload } from '@/lib/csv-export';
+import {
+  buildEnergyTooltipData,
+  formatEnergyMetricValue,
+  type EnergyChartMetric,
+  type EnergyTooltipRawItem,
+} from '@/lib/energy-tooltip-utils';
 import { useI18n } from '@/components/I18nProvider';
 import type { DashboardPayload } from '@/types';
 
@@ -35,8 +41,118 @@ interface EnergyTabProps {
   data: DashboardPayload;
 }
 
-type MetricType = 'energy' | 'power' | 'cost';
+type MetricType = EnergyChartMetric;
 type GroupBy = 'room' | 'device';
+
+interface RechartsTooltipEntry {
+  dataKey?: unknown;
+  name?: unknown;
+  value?: unknown;
+  color?: unknown;
+  payload?: unknown;
+}
+
+interface EnergyChartTooltipProps {
+  active?: boolean;
+  label?: unknown;
+  payload?: ReadonlyArray<RechartsTooltipEntry>;
+  metric: EnergyChartMetric;
+  ttcShort: string;
+  totalLabel: string;
+  cascadeBadge: string;
+  cascadeIds: ReadonlySet<string>;
+}
+
+function EnergyChartTooltip({
+  active,
+  label,
+  payload,
+  metric,
+  ttcShort,
+  totalLabel,
+  cascadeBadge,
+  cascadeIds,
+}: EnergyChartTooltipProps) {
+  if (!active || !payload || payload.length === 0) {
+    return null;
+  }
+
+  const firstPayload = payload[0]?.payload;
+  const row =
+    firstPayload && typeof firstPayload === 'object' && !Array.isArray(firstPayload)
+      ? (firstPayload as Record<string, unknown>)
+      : undefined;
+
+  const rawItems: EnergyTooltipRawItem[] = payload.map((entry, idx) => ({
+    dataKey: String(entry.dataKey ?? idx),
+    name: String(entry.name ?? entry.dataKey ?? ''),
+    value: typeof entry.value === 'number' ? entry.value : Number(entry.value ?? 0),
+    color: typeof entry.color === 'string' && entry.color ? entry.color : '#94a3b8',
+  }));
+
+  const tooltipData = buildEnergyTooltipData({
+    metric,
+    label: String(label ?? row?.label ?? ''),
+    row,
+    rawItems,
+    cascadeIds,
+  });
+
+  return (
+    <div className="min-w-[220px] max-w-[320px] rounded-xl border border-slate-700 bg-slate-900/95 px-3 py-2.5 text-xs shadow-xl">
+      <div className="mb-1.5 font-semibold text-white">{tooltipData.label}</div>
+
+      <div className="flex items-baseline justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5">
+        <span className="font-semibold text-slate-200">{totalLabel}</span>
+        <div className="text-right font-mono">
+          <span className="font-bold text-white">
+            {formatEnergyMetricValue(metric, tooltipData.primaryTotal, ttcShort)}
+          </span>
+          {tooltipData.secondaryTotal !== null && metric === 'energy' && (
+            <span className="ml-1.5 text-[11px] font-medium text-emerald-400">
+              ({tooltipData.secondaryTotal.toFixed(2)} € {ttcShort})
+            </span>
+          )}
+          {tooltipData.secondaryTotal !== null && metric === 'cost' && (
+            <span className="ml-1.5 text-[11px] font-medium text-indigo-300">
+              ({tooltipData.secondaryTotal.toFixed(3)} kWh)
+            </span>
+          )}
+        </div>
+      </div>
+
+      {tooltipData.items.length > 0 && (
+        <div className="mt-2 max-h-56 space-y-1 overflow-y-auto border-t border-slate-800 pt-2">
+          {tooltipData.items.map((item) => (
+            <div
+              key={item.dataKey}
+              className="flex items-center justify-between gap-3 text-[11.5px]"
+            >
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: item.color }}
+                />
+                <span className="truncate text-slate-200">{item.name}</span>
+                {item.isCascade && (
+                  <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/15 px-1 py-0.2 text-[9px] font-semibold uppercase text-amber-300">
+                    {cascadeBadge}
+                  </span>
+                )}
+              </div>
+              <span className="shrink-0 font-mono text-slate-200">
+                {formatEnergyMetricValue(metric, item.value, ttcShort)}
+                {item.shareLabel && (
+                  <span className="text-slate-400"> · {item.shareLabel}</span>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const DEVICE_PALETTE = [
   '#6366f1',
@@ -66,7 +182,12 @@ export function EnergyTab({ data }: EnergyTabProps) {
   }));
 
   const chartData = data.timeSeries.map((pt) => {
-    const row: Record<string, string | number> = { label: pt.label };
+    const row: Record<string, string | number> = {
+      label: pt.label,
+      __totalEnergyKwh: pt.totalEnergyKwh,
+      __totalCostEur: pt.totalCostEur,
+      __totalPowerW: pt.totalPowerW,
+    };
     for (const s of seriesKeys) {
       if (groupBy === 'room') {
         row[s.key] =
@@ -89,10 +210,7 @@ export function EnergyTab({ data }: EnergyTabProps) {
 
   const unit = metric === 'energy' ? 'kWh' : metric === 'power' ? 'W' : '€';
   const hasHpHc = data.kpis.hpEnergyKwh > 0 || data.kpis.hcEnergyKwh > 0;
-  const sortTooltipDesc = (item: { value?: unknown }) =>
-    typeof item.value === 'number' && Number.isFinite(item.value)
-      ? -item.value
-      : Number.POSITIVE_INFINITY;
+  const cascadeIds = new Set(breakdown.filter((b) => b.excludeFromTotals).map((b) => b.id));
 
   return (
     <div className="space-y-6">
@@ -481,14 +599,18 @@ export function EnergyTab({ data }: EnergyTabProps) {
                   <XAxis dataKey="label" stroke="#64748b" fontSize={11} minTickGap={24} />
                   <YAxis stroke="#64748b" fontSize={11} unit={` ${unit}`} />
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#0f172a',
-                      borderColor: '#334155',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                    }}
-                    itemSorter={sortTooltipDesc}
-                    formatter={(val) => `${Number(val ?? 0).toFixed(1)} ${unit}`}
+                    content={(tooltipProps) => (
+                      <EnergyChartTooltip
+                        active={tooltipProps.active}
+                        label={tooltipProps.label}
+                        payload={tooltipProps.payload}
+                        metric={metric}
+                        ttcShort={t('tariffs.ttcShort')}
+                        totalLabel={t('energy.totalLabel')}
+                        cascadeBadge={t('energy.cascadeBadge')}
+                        cascadeIds={cascadeIds}
+                      />
+                    )}
                   />
                   <Legend wrapperStyle={{ fontSize: '12px' }} />
                   {seriesKeys.map((s) => (
@@ -510,18 +632,18 @@ export function EnergyTab({ data }: EnergyTabProps) {
                   <XAxis dataKey="label" stroke="#64748b" fontSize={11} minTickGap={24} />
                   <YAxis stroke="#64748b" fontSize={11} unit={` ${unit}`} />
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#0f172a',
-                      borderColor: '#334155',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                    }}
-                    itemSorter={sortTooltipDesc}
-                    formatter={(val) =>
-                      metric === 'cost'
-                        ? `${Number(val ?? 0).toFixed(2)} € ${t('tariffs.ttcShort')}`
-                        : `${Number(val ?? 0).toFixed(3)} ${unit}`
-                    }
+                    content={(tooltipProps) => (
+                      <EnergyChartTooltip
+                        active={tooltipProps.active}
+                        label={tooltipProps.label}
+                        payload={tooltipProps.payload}
+                        metric={metric}
+                        ttcShort={t('tariffs.ttcShort')}
+                        totalLabel={t('energy.totalLabel')}
+                        cascadeBadge={t('energy.cascadeBadge')}
+                        cascadeIds={cascadeIds}
+                      />
+                    )}
                   />
                   <Legend wrapperStyle={{ fontSize: '12px' }} />
                   {seriesKeys.map((s) => (
