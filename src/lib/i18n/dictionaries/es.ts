@@ -294,8 +294,13 @@ export const es: Record<TranslationKey, string> = {
   'energy.compTitle': 'Comparativa con periodo anterior',
   'energy.compPrevPeriod': 'Periodo anterior: {kwh} kWh ({cost} € con IVA sin fijos)',
   'energy.compNoPrev': 'Aún no hay suficiente historial previo para comparar.',
+  'energy.currentMonthTitle': 'Mes actual',
+  'energy.currentMonthActualLabel': 'Coste real (del 1 a hoy)',
+  'energy.currentMonthActualSub': 'IVA incl. todo incluido (consumo + impuestos + fijos prorrateados)',
   'energy.projTitle': 'Proyección de fin de mes',
   'energy.projSub': 'Estimación con IVA todo incl. (consumo + imp. + cuota + fijos)',
+  'energy.selectionCostTitle': 'Coste de la selección',
+  'energy.selectionCostSub': 'Consumo IVA incl. {usageCost} € + fijos {fixedCost} €',
   'energy.ttcLegend':
     'Todos los importes incluyen IVA: gráfico, clasificación, HP/HC y Linky excluyen cuota y cargos fijos; Proyección y Total factura incluyen cuota y contribuciones fijas (todo incluido).',
   'energy.exclFixedShort': 'sin fijos',

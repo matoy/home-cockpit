@@ -87,6 +87,24 @@ export function resolveTimeWindow(
   };
 }
 
+export function getParisMonthStartMs(year: number, month1Based: number): number {
+  const probeUtc = Date.UTC(year, month1Based - 1, 1, 12, 0, 0);
+  const { timeStr } = getParisDateAndTime(new Date(probeUtc));
+  const offsetHours = Number(timeStr.slice(0, 2)) - 12;
+  return Date.UTC(year, month1Based - 1, 1, 0, 0, 0) - offsetHours * 3_600_000;
+}
+
+export function isWindowInCurrentParisMonth(
+  range: TimeRange,
+  endMs: number,
+  now: Date = new Date()
+): boolean {
+  if (range !== 'custom') return true;
+  const nowYearMonth = getParisDateAndTime(now).dateStr.slice(0, 7);
+  const endYearMonth = getParisDateAndTime(new Date(endMs)).dateStr.slice(0, 7);
+  return endYearMonth >= nowYearMonth;
+}
+
 function resolveBucketMode(
   range: TimeRange,
   effectiveHours: number
@@ -1602,20 +1620,113 @@ export function buildDashboardPayload(params: {
       ? round2(((periodCostEur - prevPeriodCostEur) / prevPeriodCostEur) * 100)
       : null;
 
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const effectiveDays = effectiveHours / 24;
+  const nowParisDateStr = getParisDateAndTime(now).dateStr;
+  const nowYear = Number(nowParisDateStr.slice(0, 4));
+  const nowMonth = Number(nowParisDateStr.slice(5, 7));
+  const daysInMonth = new Date(Date.UTC(nowYear, nowMonth, 0)).getUTCDate();
+  const isCurrentMonthView = isWindowInCurrentParisMonth(range, endMs, now);
   const monthlySub = activeTariffForNow?.monthlySubscriptionEur ?? 0;
   const monthlyFixedContribTtc = activeTariffForNow
     ? summarizeTariffContributions(activeTariffForNow.contributions).monthlyTtcEur
     : 0;
-  const projectedMonthEnergyKwh =
-    periodEnergyKwh > 0 && effectiveDays > 0
-      ? round2((periodEnergyKwh / effectiveDays) * daysInMonth)
-      : null;
-  const projectedMonthCostEur =
-    periodEnergyKwh > 0 && effectiveDays > 0
-      ? round2((periodCostEur / effectiveDays) * daysInMonth + monthlySub + monthlyFixedContribTtc)
-      : null;
+
+  let currentMonthActualEnergyKwh: number | null = null;
+  let currentMonthActualCostEur: number | null = null;
+  let currentMonthSubscriptionEur: number | null = null;
+  let currentMonthFixedContributionsEur: number | null = null;
+  let projectedMonthEnergyKwh: number | null = null;
+  let projectedMonthCostEur: number | null = null;
+
+  if (isCurrentMonthView) {
+    const monthStartMs = getParisMonthStartMs(nowYear, nowMonth);
+    const nowMs = now.getTime();
+    const elapsedHoursInMonth = Math.max(1, (nowMs - monthStartMs) / 3_600_000);
+    const elapsedDaysInMonth = Math.min(
+      daysInMonth,
+      Math.max(1 / 24, (nowMs - monthStartMs) / 86_400_000)
+    );
+
+    let mtdEnergyKwh = 0;
+    let mtdVariableCostEur = 0;
+    const mtdMeasuredByDay = new Map<string, { energyKwh: number; costEur: number }>();
+
+    for (const r of readings) {
+      if (!filteredDeviceIds.has(r.deviceId)) continue;
+      const dev = deviceMap.get(r.deviceId);
+      if (!dev || dev.excludeFromTotals) continue;
+      if (selectedRoomNumeric !== null) {
+        const effectiveRoomId = r.roomId ?? dev.roomId ?? null;
+        if (effectiveRoomId !== selectedRoomNumeric) continue;
+      }
+      const ts = new Date(r.recordedAt).getTime();
+      if (ts < monthStartMs || ts > nowMs) continue;
+      const energy = r.energyKwh ?? 0;
+      if (energy <= 0) continue;
+
+      const dt = new Date(ts);
+      const costEur = computeReadingCost(dt, energy, tariffs).costEur;
+      mtdEnergyKwh += energy;
+      mtdVariableCostEur += costEur;
+
+      if (meterActiveInView) {
+        const { dateStr } = getParisDateAndTime(dt);
+        const dayMeasured = mtdMeasuredByDay.get(dateStr) ?? { energyKwh: 0, costEur: 0 };
+        dayMeasured.energyKwh += energy;
+        dayMeasured.costEur += costEur;
+        mtdMeasuredByDay.set(dateStr, dayMeasured);
+      }
+    }
+
+    if (meterActiveInView) {
+      const mtdMeterByDay = new Map<string, { energyKwh: number; costEur: number }>();
+      for (const m of energyMeterReadings) {
+        const usePoint =
+          m.granularity === 'load_curve_30m' ||
+          (m.granularity === 'daily_kwh' && !curveDates.has(m.dateKey));
+        if (!usePoint) continue;
+        const ts = new Date(m.recordedAt).getTime();
+        if (ts < monthStartMs || ts > nowMs) continue;
+        const e = m.energyKwh ?? 0;
+        if (e <= 0) continue;
+
+        const dt = new Date(ts);
+        const costEur = computeReadingCost(dt, e, tariffs).costEur;
+        const dayMeter = mtdMeterByDay.get(m.dateKey) ?? { energyKwh: 0, costEur: 0 };
+        dayMeter.energyKwh += e;
+        dayMeter.costEur += costEur;
+        mtdMeterByDay.set(m.dateKey, dayMeter);
+      }
+
+      for (const [dateKey, dayMeter] of mtdMeterByDay.entries()) {
+        const dayMeasured = mtdMeasuredByDay.get(dateKey);
+        mtdEnergyKwh += Math.max(0, dayMeter.energyKwh - (dayMeasured?.energyKwh ?? 0));
+        mtdVariableCostEur += Math.max(0, dayMeter.costEur - (dayMeasured?.costEur ?? 0));
+      }
+    }
+
+    const mtdFixed = computeProratedFixedCosts({
+      startMs: monthStartMs,
+      endMs: nowMs,
+      effectiveHours: elapsedHoursInMonth,
+      tariffs,
+    });
+
+    currentMonthSubscriptionEur = mtdFixed.subscriptionCostEur;
+    currentMonthFixedContributionsEur = mtdFixed.fixedContributionsCostEur;
+    currentMonthActualEnergyKwh = round3(mtdEnergyKwh);
+    currentMonthActualCostEur = round2(
+      mtdVariableCostEur + mtdFixed.subscriptionCostEur + mtdFixed.fixedContributionsCostEur
+    );
+
+    if (mtdEnergyKwh > 0) {
+      projectedMonthEnergyKwh = round2((mtdEnergyKwh / elapsedDaysInMonth) * daysInMonth);
+      projectedMonthCostEur = round2(
+        (mtdVariableCostEur / elapsedDaysInMonth) * daysInMonth +
+          monthlySub +
+          monthlyFixedContribTtc
+      );
+    }
+  }
 
   // Climat moyen
   const roomsWithTemp = roomSummaries.filter((rs) => rs.currentTempC !== null);
@@ -1974,6 +2085,11 @@ export function buildDashboardPayload(params: {
       prevPeriodCostEur,
       energyDeltaPct,
       costDeltaPct,
+      isCurrentMonthView,
+      currentMonthActualEnergyKwh,
+      currentMonthActualCostEur,
+      currentMonthSubscriptionEur,
+      currentMonthFixedContributionsEur,
       projectedMonthEnergyKwh,
       projectedMonthCostEur,
     },

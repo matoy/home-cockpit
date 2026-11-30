@@ -145,14 +145,16 @@ export function OverviewTab({ data, onSelectRoom, onNavigateTab }: OverviewTabPr
               })}
             </p>
           )}
-          {kpis.projectedMonthCostEur !== null && kpis.projectedMonthCostEur !== undefined && (
-            <p className="mt-1 text-[11px] font-medium text-indigo-300">
-              {t('overview.projectedMonth', {
-                cost: kpis.projectedMonthCostEur.toFixed(0),
-                kwh: (kpis.projectedMonthEnergyKwh ?? 0).toFixed(0),
-              })}
-            </p>
-          )}
+          {kpis.isCurrentMonthView !== false &&
+            kpis.projectedMonthCostEur !== null &&
+            kpis.projectedMonthCostEur !== undefined && (
+              <p className="mt-1 text-[11px] font-medium text-indigo-300">
+                {t('overview.projectedMonth', {
+                  cost: kpis.projectedMonthCostEur.toFixed(0),
+                  kwh: (kpis.projectedMonthEnergyKwh ?? 0).toFixed(0),
+                })}
+              </p>
+            )}
           {data.meter?.activeInCurrentView && (
             <p className="mt-1 text-[11px] text-lime-300/90">
               {data.meter.measuredCoveragePct !== null

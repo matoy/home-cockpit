@@ -600,6 +600,11 @@ export interface DashboardPayload {
     prevPeriodCostEur?: number | null;
     energyDeltaPct?: number | null;
     costDeltaPct?: number | null;
+    isCurrentMonthView?: boolean;
+    currentMonthActualEnergyKwh?: number | null;
+    currentMonthActualCostEur?: number | null;
+    currentMonthSubscriptionEur?: number | null;
+    currentMonthFixedContributionsEur?: number | null;
     projectedMonthEnergyKwh?: number | null;
     projectedMonthCostEur?: number | null;
   };

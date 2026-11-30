@@ -292,8 +292,13 @@ export const fr = {
   'energy.compTitle': 'Comparaison période précédente',
   'energy.compPrevPeriod': 'Période précédente : {kwh} kWh ({cost} € TTC hors abo./fixes)',
   'energy.compNoPrev': 'Pas encore assez d’historique précédent pour comparer.',
+  'energy.currentMonthTitle': 'Mois en cours',
+  'energy.currentMonthActualLabel': 'Coût réel (du 1er à aujourd’hui)',
+  'energy.currentMonthActualSub': 'TTC tout compris (conso + taxes + abo./fixes proratisés)',
   'energy.projTitle': 'Projection fin de mois',
   'energy.projSub': 'Estimation TTC tout compris (conso + taxes + abo. + fixes)',
+  'energy.selectionCostTitle': 'Coût sur la sélection',
+  'energy.selectionCostSub': 'Conso TTC {usageCost} € + abo. & fixes {fixedCost} €',
   'energy.ttcLegend':
     'Tous les montants sont en € TTC : graphique, classement, HP/HC et Linky hors abonnement/fixes ; Projection et Total facture incluent abonnement et contributions fixes (tout compris).',
   'energy.exclFixedShort': 'hors abo./fixes',

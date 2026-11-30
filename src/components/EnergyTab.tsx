@@ -302,70 +302,143 @@ export function EnergyTab({ data }: EnergyTabProps) {
         </div>
       )}
 
-      {/* Comparaison période précédente & projection fin de mois */}
-      {((data.kpis.energyDeltaPct !== null && data.kpis.energyDeltaPct !== undefined) ||
-        (data.kpis.projectedMonthCostEur !== null &&
-          data.kpis.projectedMonthCostEur !== undefined)) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 flex items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
-                <TrendingUp className="h-3.5 w-3.5 text-indigo-400" />
-                {t('energy.compTitle')}
-              </div>
-              {data.kpis.prevPeriodEnergyKwh !== null &&
-              data.kpis.prevPeriodEnergyKwh !== undefined ? (
-                <div className="text-xs text-slate-300">
-                  {t('energy.compPrevPeriod', {
-                    kwh: data.kpis.prevPeriodEnergyKwh.toFixed(2),
-                    cost: (data.kpis.prevPeriodCostEur ?? 0).toFixed(2),
-                  })}
-                </div>
-              ) : (
-                <div className="text-xs text-slate-500">{t('energy.compNoPrev')}</div>
-              )}
+      {/* Comparaison période précédente & coût mois en cours / sélection */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 flex items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+              <TrendingUp className="h-3.5 w-3.5 text-indigo-400" />
+              {t('energy.compTitle')}
             </div>
-            {data.kpis.energyDeltaPct !== null && data.kpis.energyDeltaPct !== undefined && (
-              <span
-                className={`rounded-full border px-3 py-1 text-xs font-semibold shrink-0 ${
-                  data.kpis.energyDeltaPct > 0
-                    ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                    : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                }`}
-              >
-                {data.kpis.energyDeltaPct > 0 ? '+' : ''}
-                {data.kpis.energyDeltaPct.toFixed(1)}%
-              </span>
+            {data.kpis.prevPeriodEnergyKwh !== null &&
+            data.kpis.prevPeriodEnergyKwh !== undefined ? (
+              <div className="text-xs text-slate-300">
+                {t('energy.compPrevPeriod', {
+                  kwh: data.kpis.prevPeriodEnergyKwh.toFixed(2),
+                  cost: (data.kpis.prevPeriodCostEur ?? 0).toFixed(2),
+                })}
+              </div>
+            ) : (
+              <div className="text-xs text-slate-500">{t('energy.compNoPrev')}</div>
             )}
           </div>
+          {data.kpis.energyDeltaPct !== null && data.kpis.energyDeltaPct !== undefined && (
+            <span
+              className={`rounded-full border px-3 py-1 text-xs font-semibold shrink-0 ${
+                data.kpis.energyDeltaPct > 0
+                  ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                  : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+              }`}
+            >
+              {data.kpis.energyDeltaPct > 0 ? '+' : ''}
+              {data.kpis.energyDeltaPct.toFixed(1)}%
+            </span>
+          )}
+        </div>
 
+        {data.kpis.isCurrentMonthView !== false ? (
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-emerald-400" />
+                {t('energy.currentMonthTitle')}
+              </div>
+              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                {t('energy.allInBadge')}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-slate-800/80 bg-slate-950/40 px-3 py-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-slate-300">
+                    {t('energy.currentMonthActualLabel')}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {t('energy.currentMonthActualSub')}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-sm font-bold text-white font-mono">
+                    {(data.kpis.currentMonthActualCostEur ?? 0).toFixed(2)} €{' '}
+                    <span className="text-[10px] font-normal text-slate-400">
+                      {t('tariffs.ttcShort')}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-indigo-300 font-mono">
+                    {(data.kpis.currentMonthActualEnergyKwh ?? 0).toFixed(1)} kWh
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-800/80 bg-slate-950/40 px-3 py-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-slate-300">
+                    {t('energy.projTitle')}
+                  </div>
+                  <div className="text-[10px] text-slate-500">{t('energy.projSub')}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-sm font-bold text-white font-mono">
+                    {data.kpis.projectedMonthCostEur !== null &&
+                    data.kpis.projectedMonthCostEur !== undefined ? (
+                      <>
+                        {data.kpis.projectedMonthCostEur.toFixed(2)} €{' '}
+                        <span className="text-[10px] font-normal text-slate-400">
+                          {t('tariffs.ttcShort')}
+                        </span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </div>
+                  {data.kpis.projectedMonthEnergyKwh !== null &&
+                    data.kpis.projectedMonthEnergyKwh !== undefined && (
+                      <div className="text-[11px] text-emerald-400 font-mono">
+                        {data.kpis.projectedMonthEnergyKwh.toFixed(0)} kWh
+                      </div>
+                    )}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 flex items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5 text-emerald-400" />
-                {t('energy.projTitle')}
+                <Euro className="h-3.5 w-3.5 text-emerald-400" />
+                {t('energy.selectionCostTitle')}
               </div>
-              <div className="text-xs text-slate-400">{t('energy.projSub')}</div>
+              <div className="text-xs text-slate-400">
+                {t('energy.selectionCostSub', {
+                  usageCost: data.kpis.periodCostEur.toFixed(2),
+                  fixedCost: (
+                    data.kpis.subscriptionCostEur + (data.kpis.fixedContributionsCostEur ?? 0)
+                  ).toFixed(2),
+                })}
+              </div>
             </div>
-            {data.kpis.projectedMonthCostEur !== null &&
-              data.kpis.projectedMonthCostEur !== undefined && (
-                <div className="text-right shrink-0">
-                  <div className="flex items-center justify-end gap-1.5">
-                    <span className="text-base font-bold text-white font-mono">
-                      {data.kpis.projectedMonthCostEur.toFixed(2)} € {t('tariffs.ttcShort')}
-                    </span>
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-                      {t('energy.allInBadge')}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-emerald-400 font-mono">
-                    {(data.kpis.projectedMonthEnergyKwh ?? 0).toFixed(0)} kWh
-                  </div>
-                </div>
-              )}
+            <div className="text-right shrink-0">
+              <div className="flex items-center justify-end gap-1.5">
+                <span className="text-base font-bold text-white font-mono">
+                  {(
+                    data.kpis.totalPeriodCostEur ??
+                    data.kpis.periodCostEur +
+                      data.kpis.subscriptionCostEur +
+                      (data.kpis.fixedContributionsCostEur ?? 0)
+                  ).toFixed(2)}{' '}
+                  € {t('tariffs.ttcShort')}
+                </span>
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                  {t('energy.allInBadge')}
+                </span>
+              </div>
+              <div className="text-[11px] text-emerald-400 font-mono">
+                {data.kpis.periodEnergyKwh.toFixed(2)} kWh
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Graphique empilé principal */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">

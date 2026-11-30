@@ -294,8 +294,13 @@ export const de: Record<TranslationKey, string> = {
   'energy.compTitle': 'Vergleich mit Vorperiode',
   'energy.compPrevPeriod': 'Vorperiode: {kwh} kWh ({cost} € brutto ohne Fixk.)',
   'energy.compNoPrev': 'Noch zu wenig Vorlaufdaten für den Vergleich.',
+  'energy.currentMonthTitle': 'Aktueller Monat',
+  'energy.currentMonthActualLabel': 'Aktuelle Kosten (Monatsanfang bis heute)',
+  'energy.currentMonthActualSub': 'Brutto gesamt (Verbrauch + Steuern + anteilige Fixkosten)',
   'energy.projTitle': 'Monatsendprognose',
   'energy.projSub': 'Brutto-Gesamtschätzung (Verbrauch + Steuern + Grundgeb. + Fixkosten)',
+  'energy.selectionCostTitle': 'Kosten im Zeitraum',
+  'energy.selectionCostSub': 'Verbrauch brutto {usageCost} € + Fixkosten {fixedCost} €',
   'energy.ttcLegend':
     'Alle Beträge sind brutto (inkl. MwSt.): Diagramm, Ranking, HT/NT und Linky ohne Grund-/Fixkosten; Prognose und Gesamtrechnung enthalten Grundgebühr und feste Abgaben (alles inkl.).',
   'energy.exclFixedShort': 'ohne Fixk.',

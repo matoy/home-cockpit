@@ -11,7 +11,12 @@ import {
   tariffPeriods,
   vendorConnections,
 } from '@/db/schema';
-import { buildDashboardPayload, resolveTimeWindow } from '@/lib/aggregator';
+import {
+  buildDashboardPayload,
+  getParisMonthStartMs,
+  isWindowInCurrentParisMonth,
+  resolveTimeWindow,
+} from '@/lib/aggregator';
 import { getDemoState } from '@/lib/demo-store';
 import {
   getEnvStatus,
@@ -31,7 +36,7 @@ import {
 } from '@/lib/services/vendors';
 import { loadEffectiveConsoApiConfig } from '@/lib/services/vendors/conso-api-sync';
 import { parseHomeConnectEnvFromMode } from '@/lib/services/vendors/home-connect-sync';
-import { normalizeTariffTimeline } from '@/lib/tariff-engine';
+import { getParisDateAndTime, normalizeTariffTimeline } from '@/lib/tariff-engine';
 import { getGoogleHomeConfig } from '@/lib/vendors/google-home-client';
 import { getHomeConnectConfig } from '@/lib/vendors/home-connect-client';
 import { isValidVendorId, normalizeSystems } from '@/lib/vendors/registry';
@@ -211,6 +216,23 @@ export async function getDashboardData(
   const { startMs, endMs, effectiveHours } = resolveTimeWindow(range, customFrom, customTo, now);
   const prevStartDate = new Date(startMs - (endMs - startMs));
   const endDate = new Date(endMs);
+  const inCurrentMonth = isWindowInCurrentParisMonth(range, endMs, now);
+  let queryStartDate = prevStartDate;
+  let queryEndDate = endDate;
+  let querySpanHours = effectiveHours * 2;
+  if (inCurrentMonth) {
+    const nowParisDateStr = getParisDateAndTime(now).dateStr;
+    const currentMonthStartMs = getParisMonthStartMs(
+      Number(nowParisDateStr.slice(0, 4)),
+      Number(nowParisDateStr.slice(5, 7))
+    );
+    queryStartDate = new Date(Math.min(prevStartDate.getTime(), currentMonthStartMs));
+    queryEndDate = range === 'custom' ? new Date(Math.max(endMs, now.getTime())) : endDate;
+    querySpanHours = Math.max(
+      effectiveHours * 2,
+      (queryEndDate.getTime() - queryStartDate.getTime()) / 3_600_000
+    );
+  }
 
   const [
     roomRows,
@@ -227,17 +249,17 @@ export async function getDashboardData(
     db.select().from(devices).orderBy(asc(devices.name)),
     db.select().from(deviceVendorLinks).orderBy(asc(deviceVendorLinks.id)),
     db.select().from(vendorConnections),
-    loadMetricReadingsForWindow(db, range, prevStartDate, endDate, effectiveHours * 2),
+    loadMetricReadingsForWindow(db, range, queryStartDate, queryEndDate, querySpanHours),
     db
       .select()
       .from(meterReadings)
       .where(
         range === 'custom'
           ? and(
-              gte(meterReadings.recordedAt, prevStartDate),
-              lte(meterReadings.recordedAt, endDate)
+              gte(meterReadings.recordedAt, queryStartDate),
+              lte(meterReadings.recordedAt, queryEndDate)
             )
-          : gte(meterReadings.recordedAt, prevStartDate)
+          : gte(meterReadings.recordedAt, queryStartDate)
       )
       .orderBy(asc(meterReadings.recordedAt)),
     db.select().from(tariffPeriods).orderBy(asc(tariffPeriods.startDate)),

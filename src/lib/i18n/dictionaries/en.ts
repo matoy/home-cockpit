@@ -294,8 +294,13 @@ export const en: Record<TranslationKey, string> = {
   'energy.compTitle': 'Previous Period Comparison',
   'energy.compPrevPeriod': 'Previous period: {kwh} kWh ({cost} € incl. VAT excl. fixed)',
   'energy.compNoPrev': 'Not enough prior history yet to compare.',
+  'energy.currentMonthTitle': 'Current Month',
+  'energy.currentMonthActualLabel': 'Actual cost (month to date)',
+  'energy.currentMonthActualSub': 'All-in incl. VAT (usage + taxes + prorated fixed)',
   'energy.projTitle': 'Month-End Projection',
   'energy.projSub': 'All-in estimate incl. VAT (usage + taxes + standing + fixed charges)',
+  'energy.selectionCostTitle': 'Cost for Selection',
+  'energy.selectionCostSub': 'Usage incl. VAT {usageCost} € + fixed charges {fixedCost} €',
   'energy.ttcLegend':
     'All amounts include VAT: chart, ranking, HP/HC and Linky exclude standing/fixed charges; Month-End Projection and Estimated Total include standing and fixed contributions (all-in).',
   'energy.exclFixedShort': 'excl. fixed',

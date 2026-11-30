@@ -249,7 +249,9 @@ describe('tariff-engine & dashboard aggregator', () => {
     expect(payload.kpis.periodEnergyKwh).toBeCloseTo(0.6, 5);
     expect(payload.kpis.currentPowerW).toBeCloseTo(120, 5);
     expect(payload.devices.length).toBe(2);
-    expect(payload.kpis.projectedMonthEnergyKwh).toBeCloseTo(0.6 * 31, 1);
+    expect(payload.kpis.isCurrentMonthView).toBe(true);
+    expect(payload.kpis.currentMonthActualEnergyKwh).toBeCloseTo(0.6, 5);
+    expect(payload.kpis.projectedMonthEnergyKwh).toBeCloseTo((0.6 / (349 / 24)) * 31, 2);
   });
 
   it('supports EDF Tempo pricing, contract simulation, and period-over-period delta', () => {
@@ -421,7 +423,8 @@ describe('tariff-engine & dashboard aggregator', () => {
 
     expect(payload.kpis.prevPeriodEnergyKwh).toBeCloseTo(1.0, 5);
     expect(payload.kpis.energyDeltaPct).toBeCloseTo(50, 2);
-    expect(payload.kpis.projectedMonthEnergyKwh).toBeCloseTo(1.5 * 31, 1);
+    expect(payload.kpis.currentMonthActualEnergyKwh).toBeCloseTo(2.5, 5);
+    expect(payload.kpis.projectedMonthEnergyKwh).toBeCloseTo((2.5 / (349 / 24)) * 31, 2);
     expect(payload.kpis.projectedMonthCostEur).toBeGreaterThan(15);
   });
 
@@ -1017,8 +1020,10 @@ describe('tariff-engine & dashboard aggregator', () => {
     const totalVat = payload.kpis.totalPeriodVatEur ?? 0;
     expect(totalTtc).toBeCloseTo(energy + sub + contribs, 2);
     expect(totalTtc).toBeCloseTo(totalHt + totalVat, 2);
-    // Projected month cost = (2.16 / 1 day * 31 days) + 12 (sub) + 3.6 (monthly CTA) = 82.56
-    expect(payload.kpis.projectedMonthCostEur).toBeCloseTo(2.16 * 31 + 12 + 3.6, 1);
+    // Projected month cost = (2.16 / (349/24 elapsed days) * 31 days) + 12 (sub) + 3.6 (monthly CTA)
+    expect(payload.kpis.isCurrentMonthView).toBe(true);
+    expect(payload.kpis.currentMonthActualEnergyKwh).toBeCloseTo(10, 5);
+    expect(payload.kpis.projectedMonthCostEur).toBeCloseTo((2.16 / (349 / 24)) * 31 + 12 + 3.6, 1);
   });
 
   it('prorates monthly subscription and fixed contributions day-by-day across tariff boundaries', () => {
@@ -1093,5 +1098,246 @@ describe('tariff-engine & dashboard aggregator', () => {
     expect(prorated.fixedContributionsCostHtEur).toBeCloseTo(expectedFixedHt, 2);
     // Distinct VAT rates on CTA (5.5% in Jan vs 20% in Feb) stay distinct in breakdown
     expect(prorated.fixedContributionsBreakdown).toHaveLength(2);
+  });
+
+  it('computes MTD all-in actual + projection on current month and hides projection on past ranges', () => {
+    const now = new Date('2026-01-15T12:00:00.000Z'); // Jan 15 13:00 Paris -> 349/24 elapsed days
+    const elapsedDays = 349 / 24;
+    const rooms: RoomRecord[] = [
+      {
+        id: 1,
+        name: 'Salon',
+        icon: 'Sofa',
+        color: '#3b82f6',
+        targetTempMin: 19,
+        targetTempMax: 22,
+        targetHumidityMin: 40,
+        targetHumidityMax: 60,
+        createdAt: '2025-11-01T00:00:00.000Z',
+      },
+    ];
+    const devices: DeviceRecord[] = [
+      {
+        id: 'dev1',
+        name: 'Plug 1',
+        customName: null,
+        primaryVendor: 'tuya',
+        systems: ['tuya'],
+        roomId: 1,
+        category: 'power',
+        tuyaCategory: 'cz',
+        productName: null,
+        ipAddress: null,
+        macAddress: null,
+        isOnline: true,
+        isMonitored: true,
+        excludeFromTotals: false,
+        energyMode: 'hybrid',
+        dpConfig: {},
+        lastRawStatus: null,
+        lastSeenAt: now.toISOString(),
+        lastPowerW: 100,
+        lastVoltageV: 230,
+        lastAddEleKwh: 50,
+        lastTempC: null,
+        lastHumidityPct: null,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+      },
+    ];
+    const readings: MetricReadingRecord[] = [
+      // Past month (Dec 2025): 10 kWh
+      {
+        id: 1,
+        deviceId: 'dev1',
+        roomId: 1,
+        recordedAt: '2025-12-15T12:00:00.000Z',
+        powerW: 200,
+        voltageV: 230,
+        energyKwh: 10.0,
+        energySource: 'add_ele',
+        tempC: null,
+        humidityPct: null,
+        contactOpen: null,
+      },
+      // Earlier in Jan 2026 (outside 24h window): 4 kWh
+      {
+        id: 2,
+        deviceId: 'dev1',
+        roomId: 1,
+        recordedAt: '2026-01-05T12:00:00.000Z',
+        powerW: 150,
+        voltageV: 230,
+        energyKwh: 4.0,
+        energySource: 'add_ele',
+        tempC: null,
+        humidityPct: null,
+        contactOpen: null,
+      },
+      // Today (inside 24h window): 2 kWh
+      {
+        id: 3,
+        deviceId: 'dev1',
+        roomId: 1,
+        recordedAt: '2026-01-15T10:00:00.000Z',
+        powerW: 100,
+        voltageV: 230,
+        energyKwh: 2.0,
+        energySource: 'add_ele',
+        tempC: null,
+        humidityPct: null,
+        contactOpen: null,
+      },
+    ];
+    const meterReadings = [
+      // J-10 Linky on 2026-01-05: 7 kWh total (4 measured + 3 unmeasured)
+      {
+        id: 1,
+        pointId: '12345678901234',
+        granularity: 'daily_kwh' as const,
+        recordedAt: '2026-01-05T11:00:00.000Z',
+        dateKey: '2026-01-05',
+        energyKwh: 7.0,
+        powerW: null,
+      },
+    ];
+    const tariffs: TariffPeriodRecord[] = [
+      {
+        id: 1,
+        label: 'Base + Accise + CTA',
+        startDate: '2025-01-01',
+        endDate: null,
+        mode: 'BASE',
+        baseRateEur: 0.2,
+        hpRateEur: null,
+        hcRateEur: null,
+        hcSlots: [],
+        monthlySubscriptionEur: 15,
+        contributions: [
+          {
+            id: 'accise',
+            name: 'Accise',
+            kind: 'per_kwh',
+            amountHtEur: 0.025, // 0.03 TTC @ 20% VAT
+            vatRatePct: 20,
+          },
+          {
+            id: 'cta',
+            name: 'CTA',
+            kind: 'monthly',
+            amountHtEur: 3.0, // 3.60 TTC @ 20% VAT
+            vatRatePct: 20,
+          },
+        ],
+        createdAt: '2025-01-01T00:00:00.000Z',
+      },
+    ];
+    const env: EnvStatus = {
+      mode: 'demo',
+      databaseConfigured: false,
+      tuyaConfigured: true,
+      tuyaRegion: 'eu',
+      tuyaUserUidConfigured: false,
+      kasaConfigured: false,
+      kasaRegion: 'eu',
+      homeConnectConfigured: false,
+      homeConnectConnected: false,
+      homeConnectEnv: 'prod',
+      somfyConfigured: false,
+      somfyRegion: 'eu',
+      daikinConfigured: false,
+      daikinConnected: false,
+      xsenseConfigured: false,
+      xiaomiConfigured: false,
+      xiaomiConnected: false,
+      xiaomiRegion: 'de',
+      appPasswordConfigured: false,
+      oidcConfigured: false,
+      oidcProviderName: null,
+      scheduleSecretConfigured: false,
+      googleHomeApiEnabled: false,
+      googleHomeConfigured: false,
+      googleHomeMode: 'mcp',
+      googleHomeConnected: false,
+      googleSdmProjectConfigured: false,
+      consoApiConfigured: true,
+      consoApiConnected: true,
+    };
+
+    // 1. Preset 24h in current month: MTD actual includes Jan 5 (7 kWh Linky) + Jan 15 (2 kWh) = 9 kWh @ 0.23 TTC/kWh
+    const currentView = buildDashboardPayload({
+      env,
+      range: '24h',
+      selectedRoomId: 'all',
+      selectedSystem: 'all',
+      rooms,
+      devices,
+      readings,
+      meterReadings,
+      tariffs,
+      logs: [],
+      now,
+    });
+    const mtdVariableTtc = 9.0 * 0.23;
+    expect(currentView.kpis.isCurrentMonthView).toBe(true);
+    expect(currentView.kpis.currentMonthActualEnergyKwh).toBeCloseTo(9.0, 3);
+    expect(currentView.kpis.currentMonthSubscriptionEur ?? 0).toBeGreaterThan(0);
+    expect(currentView.kpis.currentMonthFixedContributionsEur ?? 0).toBeGreaterThan(0);
+    expect(currentView.kpis.currentMonthActualCostEur).toBeCloseTo(
+      mtdVariableTtc +
+        (currentView.kpis.currentMonthSubscriptionEur ?? 0) +
+        (currentView.kpis.currentMonthFixedContributionsEur ?? 0),
+      2
+    );
+    expect(currentView.kpis.projectedMonthEnergyKwh).toBeCloseTo((9.0 / elapsedDays) * 31, 1);
+    expect(currentView.kpis.projectedMonthCostEur).toBeCloseTo(
+      (mtdVariableTtc / elapsedDays) * 31 + 15 + 3.6,
+      1
+    );
+
+    // 2. Past month custom range (Dec 2025): NO projection, MTD actual is null, selection all-in cost preserved
+    const pastView = buildDashboardPayload({
+      env,
+      range: 'custom',
+      customFrom: '2025-12-01T00:00:00.000Z',
+      customTo: '2025-12-31T22:59:59.000Z',
+      selectedRoomId: 'all',
+      selectedSystem: 'all',
+      rooms,
+      devices,
+      readings,
+      meterReadings,
+      tariffs,
+      logs: [],
+      now,
+    });
+    expect(pastView.kpis.isCurrentMonthView).toBe(false);
+    expect(pastView.kpis.projectedMonthEnergyKwh).toBeNull();
+    expect(pastView.kpis.projectedMonthCostEur).toBeNull();
+    expect(pastView.kpis.currentMonthActualEnergyKwh).toBeNull();
+    expect(pastView.kpis.currentMonthActualCostEur).toBeNull();
+    expect(pastView.kpis.periodEnergyKwh).toBeCloseTo(10.0, 3);
+    expect(pastView.kpis.periodCostEur).toBeCloseTo(2.3, 2);
+    expect(pastView.kpis.totalPeriodCostEur ?? 0).toBeGreaterThan(2.3);
+
+    // 3. Spanning custom range ending in current month (Dec 20 -> Jan 10): MTD strictly reflects January (9 kWh)
+    const spanningView = buildDashboardPayload({
+      env,
+      range: 'custom',
+      customFrom: '2025-12-20T00:00:00.000Z',
+      customTo: '2026-01-10T22:59:59.000Z',
+      selectedRoomId: 'all',
+      selectedSystem: 'all',
+      rooms,
+      devices,
+      readings,
+      meterReadings,
+      tariffs,
+      logs: [],
+      now,
+    });
+    expect(spanningView.kpis.isCurrentMonthView).toBe(true);
+    expect(spanningView.kpis.currentMonthActualEnergyKwh).toBeCloseTo(9.0, 3);
+    expect(spanningView.kpis.projectedMonthCostEur).not.toBeNull();
   });
 });
