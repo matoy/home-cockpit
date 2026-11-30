@@ -18,7 +18,10 @@ import {
   collectTuyaIntermediateEvents,
   syncTuyaDevices,
 } from '@/lib/services/vendors/tuya-sync';
-import type { VendorCollectionResult } from '@/lib/services/vendors/types';
+import {
+  resolveCollectionDeadlineMs,
+  type VendorCollectionResult,
+} from '@/lib/services/vendors/types';
 import { computeHybridEnergyKwh } from '@/lib/tariff-engine';
 import {
   autoDetectDpConfig,
@@ -251,6 +254,7 @@ async function runSecondaryVendorsCollection(params: {
   db: AppDatabase;
   grouped: Map<VendorId, Array<typeof devices.$inferSelect>>;
   now: Date;
+  deadlineMs?: number;
   throwIfAllEmptyError: boolean;
 }): Promise<{
   results: Array<{ vendor: VendorId; result: VendorCollectionResult }>;
@@ -286,6 +290,7 @@ async function runSecondaryVendorsCollection(params: {
           db: params.db,
           monitoredDevices: entry.list,
           now: params.now,
+          deadlineMs: params.deadlineMs,
         });
         return { vendor: entry.vendorId, result };
       } catch (err) {
@@ -307,6 +312,7 @@ export async function runCollection(trigger: 'schedule' | 'manual'): Promise<Col
   const db = getDb();
   const tuyaPlugin = VENDOR_SERVER_PLUGINS.tuya;
   const startedMs = Date.now();
+  const deadlineMs = resolveCollectionDeadlineMs(startedMs);
 
   if (!tuyaPlugin.isConfigured()) {
     if (!db) {
@@ -334,6 +340,7 @@ export async function runCollection(trigger: 'schedule' | 'manual'): Promise<Col
         db,
         grouped,
         now,
+        deadlineMs,
         throwIfAllEmptyError: true,
       });
 
@@ -431,6 +438,7 @@ export async function runCollection(trigger: 'schedule' | 'manual'): Promise<Col
           db,
           monitoredDevices: grouped.get('tuya') ?? [],
           now,
+          deadlineMs,
         })
       : { devicesCount: 0, readingsInserted: 0, updatedCount: 0 };
 
@@ -438,6 +446,7 @@ export async function runCollection(trigger: 'schedule' | 'manual'): Promise<Col
       db,
       grouped,
       now,
+      deadlineMs,
       throwIfAllEmptyError: false,
     });
 

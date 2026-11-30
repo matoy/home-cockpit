@@ -27,11 +27,12 @@ import {
   backfillMissingReadingRoomId,
   upsertVendorConnectionState,
 } from '@/lib/services/vendors/upsert-helper';
-import type {
-  VendorCollectionResult,
-  VendorRoomSyncResult,
-  VendorServerPlugin,
-  VendorSyncResult,
+import {
+  hasCollectionBudget,
+  type VendorCollectionResult,
+  type VendorRoomSyncResult,
+  type VendorServerPlugin,
+  type VendorSyncResult,
 } from '@/lib/services/vendors/types';
 import { computeHybridEnergyKwh } from '@/lib/tariff-engine';
 import {
@@ -702,7 +703,8 @@ export async function syncTuyaAutomations(rawDevicesArg?: TuyaRawDevice[]): Prom
 export async function collectTuyaReadingsInDb(
   db: AppDatabase,
   tuyaMonitored: Array<typeof devices.$inferSelect>,
-  now: Date
+  now: Date,
+  deadlineMs?: number
 ): Promise<VendorCollectionResult> {
   if (tuyaMonitored.length === 0 || !getTuyaConfig().configured) {
     return { devicesCount: 0, readingsInserted: 0, updatedCount: 0 };
@@ -767,11 +769,12 @@ export async function collectTuyaReadingsInDb(
     );
 
     if (
-      hasContact ||
-      Boolean(effectiveDpConfig.contact?.code) ||
-      dev.category === 'contact' ||
-      hasCover ||
-      hasSecurity
+      hasCollectionBudget(deadlineMs) &&
+      (hasContact ||
+        Boolean(effectiveDpConfig.contact?.code) ||
+        dev.category === 'contact' ||
+        hasCover ||
+        hasSecurity)
     ) {
       const intermediateEvents = await collectTuyaIntermediateEvents({
         deviceId: dev.id,
@@ -980,8 +983,8 @@ export const tuyaPlugin: VendorServerPlugin = {
   isConnectedLive: ({ devices: mappedDevices }) =>
     getTuyaConfig().configured || mappedDevices.some((d) => d.systems.includes('tuya')),
   syncDevices: syncTuyaDevices,
-  collectReadings: ({ db, monitoredDevices, now }) =>
-    collectTuyaReadingsInDb(db, monitoredDevices, now),
+  collectReadings: ({ db, monitoredDevices, now, deadlineMs }) =>
+    collectTuyaReadingsInDb(db, monitoredDevices, now, deadlineMs),
   syncRooms: syncRoomsFromTuya,
   isReadyForRoomSync: async (db) => (!db ? true : getTuyaConfig().configured),
 };

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildDeviceEventsCsv } from '@/lib/csv-export';
 import { buildEventDedupKey, diffDeviceStateEvents } from '@/lib/device-events';
+import { formatLocalizedDeviceEvent } from '@/lib/event-i18n';
+import { translate } from '@/lib/i18n';
 import { parseSomfyHistoryExecutions } from '@/lib/vendors/somfy-client';
 import { parseXiaomiEventLogs } from '@/lib/vendors/xiaomi-client';
 import { parseXSenseEventHistory } from '@/lib/vendors/xsense-client';
@@ -192,5 +194,92 @@ describe('device-events engine & cloud history parsers', () => {
     ]);
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain("'=SUM(1+1)");
+  });
+
+  it('localizes standard device events cleanly in fr and en while preserving Cloud details', () => {
+    const tFr = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) =>
+      translate('fr', key, params);
+    const tEn = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) =>
+      translate('en', key, params);
+
+    const contactEv = {
+      id: 'ev-ct',
+      deviceId: 'd1',
+      deviceName: 'Porte',
+      roomName: 'Entrée',
+      roomColor: '#3b82f6',
+      vendor: 'tuya' as const,
+      domain: 'contact' as const,
+      eventType: 'contact_open',
+      severity: 'warning' as const,
+      source: 'state_diff' as const,
+      origin: 'Relevé périodique',
+      summary: 'Ouverture détectée',
+      prevValue: 'Fermé',
+      newValue: 'Ouvert',
+      occurredAt: '2026-11-30T20:00:00.000Z',
+    };
+
+    const frContact = formatLocalizedDeviceEvent(contactEv, tFr);
+    expect(frContact.summary).toBe('Ouverture détectée');
+    expect(frContact.transition).toBe('Fermé → Ouvert');
+    expect(frContact.origin).toBe('Relevé périodique');
+
+    const enContact = formatLocalizedDeviceEvent(contactEv, tEn);
+    expect(enContact.summary).toBe('Opening detected');
+    expect(enContact.transition).toBe('Closed → Open');
+    expect(enContact.origin).toBe('Periodic reading');
+
+    const hvacEv = {
+      ...contactEv,
+      id: 'ev-hv',
+      vendor: 'daikin' as const,
+      domain: 'hvac' as const,
+      eventType: 'hvac_setpoint',
+      severity: 'info' as const,
+      origin: 'Diff collecte',
+      summary: 'Consigne modifiée',
+      prevValue: '19 °C',
+      newValue: '21.5 °C',
+    };
+    const enHvac = formatLocalizedDeviceEvent(hvacEv, tEn);
+    expect(enHvac.summary).toBe('Target temperature changed · 21.5 °C');
+    expect(enHvac.transition).toBe('19 °C → 21.5 °C');
+    expect(enHvac.origin).toBe('Poll Diff');
+
+    const secEv = {
+      ...contactEv,
+      id: 'ev-sec',
+      vendor: 'xsense' as const,
+      domain: 'security' as const,
+      eventType: 'security_alarm',
+      severity: 'critical' as const,
+      origin: 'X-Sense Cloud',
+      summary: 'Alarme',
+      prevValue: 'Normal',
+      newValue: 'Fumée',
+    };
+    expect(formatLocalizedDeviceEvent(secEv, tEn).summary).toBe(
+      'Security alarm triggered · Fumée'
+    );
+    expect(
+      formatLocalizedDeviceEvent({ ...secEv, eventType: 'low_battery', newValue: '15 %' }, tEn).summary
+    ).toBe('Low battery · 15 %');
+
+    const somfyCmd = {
+      ...contactEv,
+      id: 'ev-sf',
+      vendor: 'somfy' as const,
+      domain: 'cover' as const,
+      eventType: 'cover_command',
+      source: 'cloud_execution' as const,
+      origin: 'Somfy · TaHoma',
+      summary: 'Commande open',
+      prevValue: null,
+      newValue: null,
+    };
+    const enSomfy = formatLocalizedDeviceEvent(somfyCmd, tEn);
+    expect(enSomfy.summary).toBe('Commande open');
+    expect(enSomfy.origin).toBe('Somfy · TaHoma');
   });
 });

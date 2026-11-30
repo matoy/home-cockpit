@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getDb } from '@/db';
 import {
   createSessionToken,
   isAnyAuthConfigured,
@@ -7,41 +8,14 @@ import {
   SESSION_COOKIE_NAME,
   verifyAppPassword,
 } from '@/lib/auth';
+import {
+  checkLoginRateLimit,
+  clearLoginRateLimit,
+  getClientIp,
+  recordLoginFailure,
+} from '@/lib/login-rate-limit';
 
-const MAX_FAILED_ATTEMPTS = 5;
 const MAX_PASSWORD_LENGTH = 256;
-const LOCK_DURATION_MS = 15 * 60_000;
-const WINDOW_MS = 15 * 60_000;
-
-interface AttemptRecord {
-  count: number;
-  lastAttemptAt: number;
-  lockedUntil: number;
-}
-
-const failedAttempts = new Map<string, AttemptRecord>();
-
-function getClientIp(request: Request): string {
-  const vercelFwd = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim();
-  if (vercelFwd) return vercelFwd;
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-  const forwarded = request.headers.get('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return 'unknown';
-}
-
-function pruneExpiredAttempts(now: number) {
-  if (failedAttempts.size <= 500) return;
-  for (const [ip, rec] of failedAttempts.entries()) {
-    if (rec.lockedUntil < now && now - rec.lastAttemptAt > WINDOW_MS) {
-      failedAttempts.delete(ip);
-    }
-  }
-}
 
 function jsonNoStore(
   body: Record<string, unknown>,
@@ -69,17 +43,18 @@ export async function POST(request: Request) {
     );
   }
 
+  const db = getDb();
   const now = Date.now();
-  pruneExpiredAttempts(now);
   const ip = getClientIp(request);
-  const current = failedAttempts.get(ip);
+  const rateState = await checkLoginRateLimit(db, ip, now);
 
-  if (current && current.lockedUntil > now) {
-    const retryAfterSec = Math.max(1, Math.ceil((current.lockedUntil - now) / 1000));
+  if (rateState.blocked) {
     return jsonNoStore(
-      { error: `Trop de tentatives échouées. Réessayez dans ${Math.ceil(retryAfterSec / 60)} min.` },
+      {
+        error: `Trop de tentatives échouées. Réessayez dans ${Math.ceil(rateState.retryAfterSec / 60)} min.`,
+      },
       429,
-      { 'Retry-After': String(retryAfterSec) }
+      { 'Retry-After': String(rateState.retryAfterSec) }
     );
   }
 
@@ -93,28 +68,19 @@ export async function POST(request: Request) {
     if (!verifyAppPassword(password)) {
       await new Promise((resolve) => setTimeout(resolve, 400));
 
-      const resetWindow = !current || now - current.lastAttemptAt > WINDOW_MS;
-      const nextCount = resetWindow ? 1 : current.count + 1;
-      const lockedUntil = nextCount >= MAX_FAILED_ATTEMPTS ? now + LOCK_DURATION_MS : 0;
-
-      failedAttempts.set(ip, {
-        count: nextCount,
-        lastAttemptAt: now,
-        lockedUntil,
-      });
-
-      if (lockedUntil > 0) {
+      const failure = await recordLoginFailure(db, ip, Date.now());
+      if (failure.locked) {
         return jsonNoStore(
           { error: 'Trop de tentatives échouées. Compte temporairement bloqué (15 min).' },
           429,
-          { 'Retry-After': String(Math.ceil(LOCK_DURATION_MS / 1000)) }
+          { 'Retry-After': String(failure.retryAfterSec) }
         );
       }
 
       return jsonNoStore({ error: 'Mot de passe incorrect' }, 401);
     }
 
-    failedAttempts.delete(ip);
+    await clearLoginRateLimit(db, ip);
 
     const token = createSessionToken();
     const response = jsonNoStore({ ok: true }, 200);

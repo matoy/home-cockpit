@@ -1,11 +1,33 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Home Cockpit Dashboard (Demo Mode)', () => {
+  let pageErrors: string[] = [];
+
   test.beforeEach(async ({ page }) => {
+    pageErrors = [];
+    page.on('pageerror', (err) => {
+      pageErrors.push(err.message);
+    });
+    await page.addInitScript(() => {
+      const store = window as unknown as { __cspViolations?: string[] };
+      store.__cspViolations = [];
+      document.addEventListener('securitypolicyviolation', (ev) => {
+        store.__cspViolations?.push(`${ev.violatedDirective}:${ev.blockedURI || ev.sample || 'inline'}`);
+      });
+    });
+
     const res = await page.request.post('/api/auth/login', {
       data: { password: 'e2e-demo-password' },
     });
     expect(res.ok()).toBeTruthy();
+  });
+
+  test.afterEach(async ({ page }) => {
+    expect(pageErrors).toEqual([]);
+    const cspViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? []
+    );
+    expect(cspViolations).toEqual([]);
   });
 
   test('loads overview with grouped navigation and 14 tabs', async ({ page }) => {
@@ -59,12 +81,39 @@ test.describe('Home Cockpit Dashboard (Demo Mode)', () => {
 
     await nav.getByRole('button', { name: /Openings/ }).click();
     await expect(page.getByText('Connectivity & Batteries')).toBeVisible();
+    await expect(page.getByText('Openings & Events Log')).toBeVisible();
 
     await nav.getByRole('button', { name: /Shutters & Blinds/ }).click();
     await expect(page.getByText('Health & Signal')).toHaveCount(0);
+    await expect(page.getByText('Shutters & Cloud Commands Log')).toBeVisible();
+    const badgeToggle = page.getByRole('button', { name: /Badge: if (open|closed)/ }).first();
+    if (await badgeToggle.isVisible()) {
+      const initialLabel = await badgeToggle.innerText();
+      await badgeToggle.click();
+      await expect(
+        page.getByRole('button', {
+          name: initialLabel.includes('open') ? /Badge: if closed/ : /Badge: if open/,
+        }).first()
+      ).toBeVisible();
+      // Restore initial state
+      await page
+        .getByRole('button', {
+          name: initialLabel.includes('open') ? /Badge: if closed/ : /Badge: if open/,
+        })
+        .first()
+        .click();
+    }
+
+    await nav.getByRole('button', { name: /HVAC & Heat Pumps/ }).click();
+    await expect(page.getByText('HVAC & Heat Pump Event Log')).toBeVisible();
 
     await nav.getByRole('button', { name: /Security & Sensors/ }).click();
     await expect(page.getByText('Connectivity & Batteries')).toBeVisible();
+    await expect(page.getByText('Security & Sensors Event Log')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Custom' }).click();
+    await expect(page.getByText('Quick ranges')).toBeVisible();
+    await page.keyboard.press('Escape');
 
     await nav.getByRole('button', { name: 'kWh Tariffs' }).click();
     await expect(page.getByText('EDF Tempo Plan', { exact: true })).toBeVisible();

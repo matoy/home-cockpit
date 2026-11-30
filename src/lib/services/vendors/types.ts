@@ -56,6 +56,7 @@ export interface VendorServerPlugin {
     db: AppDatabase;
     monitoredDevices: Array<typeof devices.$inferSelect>;
     now: Date;
+    deadlineMs?: number;
   }) => Promise<VendorCollectionResult>;
 
   /** Synchronise les pièces depuis l'écosystème, si supporté. */
@@ -66,4 +67,29 @@ export interface VendorServerPlugin {
 
   /** Révoque la connexion / session locale OAuth ou QR Code si supporté. */
   disconnect?: () => Promise<void>;
+}
+
+export const DEFAULT_COLLECTION_TIME_BUDGET_MS = 45_000;
+
+/**
+ * Calcule l'échéance horaire (epoch ms) de la collecte en cours à partir de
+ * `COLLECTION_TIME_BUDGET_MS` (45 s par défaut, borné entre 5 s et 300 s)
+ * afin d'éviter un timeout serverless sur les appels d'historique Cloud optionnels.
+ */
+export function resolveCollectionDeadlineMs(startedMs = Date.now()): number {
+  const raw = Number(process.env.COLLECTION_TIME_BUDGET_MS);
+  const budgetMs =
+    Number.isFinite(raw) && raw > 0
+      ? Math.min(300_000, Math.max(5_000, Math.round(raw)))
+      : DEFAULT_COLLECTION_TIME_BUDGET_MS;
+  return startedMs + budgetMs;
+}
+
+/**
+ * Retourne `true` s'il reste suffisamment de marge avant `deadlineMs` pour lancer
+ * une requête réseau complémentaire non critique (historique Cloud, journaux passés).
+ */
+export function hasCollectionBudget(deadlineMs?: number, minReserveMs = 2_000): boolean {
+  if (typeof deadlineMs !== 'number' || !Number.isFinite(deadlineMs)) return true;
+  return Date.now() + minReserveMs < deadlineMs;
 }

@@ -14,6 +14,12 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'lcov'],
       include: ['src/lib/**/*.ts', 'src/proxy.ts', 'src/app/api/**/*.ts'],
+      thresholds: {
+        statements: 44,
+        lines: 45,
+        functions: 50,
+        branches: 33,
+      },
     },
   },
 });

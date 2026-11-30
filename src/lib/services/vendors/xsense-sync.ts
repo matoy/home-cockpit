@@ -13,10 +13,11 @@ import {
   ensureMissingRoomsInDemo,
   seedDefaultDataIfEmpty,
 } from '@/lib/services/shared';
-import type {
-  VendorCollectionResult,
-  VendorServerPlugin,
-  VendorSyncResult,
+import {
+  hasCollectionBudget,
+  type VendorCollectionResult,
+  type VendorServerPlugin,
+  type VendorSyncResult,
 } from '@/lib/services/vendors/types';
 import {
   ensureUniqueDeviceId,
@@ -375,7 +376,8 @@ export async function syncXSenseDevices(): Promise<VendorSyncResult> {
 export async function collectXSenseReadingsInDb(
   db: AppDatabase,
   xsenseDevices: Array<typeof devices.$inferSelect>,
-  now: Date
+  now: Date,
+  deadlineMs?: number
 ): Promise<VendorCollectionResult> {
   const xsenseCfg = getXSenseConfig();
   if (xsenseDevices.length === 0 || !xsenseCfg.configured) {
@@ -480,56 +482,58 @@ export async function collectXSenseReadingsInDb(
   }
 
   // Historique Cloud X-Sense (1 appel max par maison, repli silencieux)
-  const targetHouseIds = res.houseIds.slice(0, 2);
-  const sinceMs = now.getTime() - 24 * 3_600_000;
-  const xsenseSnIndex = new Map<string, typeof xsenseDevices[number]>();
-  for (const [extId, dId] of deviceIdByExternalId.entries()) {
-    const matchedDev = deviceById.get(dId);
-    if (matchedDev) {
-      xsenseSnIndex.set(extId.toLowerCase(), matchedDev);
-      const snPart = extId.split(':').pop();
-      if (snPart) xsenseSnIndex.set(snPart.toLowerCase(), matchedDev);
+  if (hasCollectionBudget(deadlineMs)) {
+    const targetHouseIds = res.houseIds.slice(0, 2);
+    const sinceMs = now.getTime() - 24 * 3_600_000;
+    const xsenseSnIndex = new Map<string, typeof xsenseDevices[number]>();
+    for (const [extId, dId] of deviceIdByExternalId.entries()) {
+      const matchedDev = deviceById.get(dId);
+      if (matchedDev) {
+        xsenseSnIndex.set(extId.toLowerCase(), matchedDev);
+        const snPart = extId.split(':').pop();
+        if (snPart) xsenseSnIndex.set(snPart.toLowerCase(), matchedDev);
+      }
     }
-  }
-  const cloudHistories = await Promise.all(
-    (targetHouseIds.length > 0 ? targetHouseIds : [undefined]).map((houseId) =>
-      fetchXSenseEventHistory({ session: res.session, houseId, pageSize: 30 })
-    )
-  );
-  for (const histList of cloudHistories) {
-    for (const hEv of histList) {
-      if (hEv.timestampMs < sinceMs || hEv.timestampMs > now.getTime() + 60_000) continue;
-      const matchedDev =
-        (hEv.deviceSn ? xsenseSnIndex.get(hEv.deviceSn.toLowerCase()) : undefined) ??
-        xsenseDevices.find(
-          (d) =>
-            hEv.deviceName &&
-            d.name.toLowerCase() === hEv.deviceName.toLowerCase()
-        );
-      if (!matchedDev || !matchedDev.isMonitored) continue;
+    const cloudHistories = await Promise.all(
+      (targetHouseIds.length > 0 ? targetHouseIds : [undefined]).map((houseId) =>
+        fetchXSenseEventHistory({ session: res.session, houseId, pageSize: 30 })
+      )
+    );
+    for (const histList of cloudHistories) {
+      for (const hEv of histList) {
+        if (hEv.timestampMs < sinceMs || hEv.timestampMs > now.getTime() + 60_000) continue;
+        const matchedDev =
+          (hEv.deviceSn ? xsenseSnIndex.get(hEv.deviceSn.toLowerCase()) : undefined) ??
+          xsenseDevices.find(
+            (d) =>
+              hEv.deviceName &&
+              d.name.toLowerCase() === hEv.deviceName.toLowerCase()
+          );
+        if (!matchedDev || !matchedDev.isMonitored) continue;
 
-      eventsToInsert.push({
-        deviceId: matchedDev.id,
-        roomId: matchedDev.roomId,
-        vendor: 'xsense',
-        domain: 'security',
-        eventType: `cloud_${hEv.eventType}`,
-        severity: hEv.severity,
-        source: 'cloud_log',
-        origin: 'X-Sense Cloud',
-        summary: hEv.title,
-        prevValue: null,
-        newValue: hEv.detail && hEv.detail !== hEv.title ? hEv.detail : null,
-        metadata: { deviceSn: hEv.deviceSn, eventType: hEv.eventType },
-        dedupKey: buildEventDedupKey(
-          matchedDev.id,
-          `xsense_${hEv.eventType}`,
-          hEv.timestampMs,
-          5,
-          hEv.title
-        ),
-        occurredAt: new Date(hEv.timestampMs),
-      });
+        eventsToInsert.push({
+          deviceId: matchedDev.id,
+          roomId: matchedDev.roomId,
+          vendor: 'xsense',
+          domain: 'security',
+          eventType: `cloud_${hEv.eventType}`,
+          severity: hEv.severity,
+          source: 'cloud_log',
+          origin: 'X-Sense Cloud',
+          summary: hEv.title,
+          prevValue: null,
+          newValue: hEv.detail && hEv.detail !== hEv.title ? hEv.detail : null,
+          metadata: { deviceSn: hEv.deviceSn, eventType: hEv.eventType },
+          dedupKey: buildEventDedupKey(
+            matchedDev.id,
+            `xsense_${hEv.eventType}`,
+            hEv.timestampMs,
+            5,
+            hEv.title
+          ),
+          occurredAt: new Date(hEv.timestampMs),
+        });
+      }
     }
   }
 
@@ -551,6 +555,6 @@ export const xsensePlugin: VendorServerPlugin = {
     conn?.status === 'connected' ||
     mappedDevices.some((d) => d.systems.includes('xsense')),
   syncDevices: syncXSenseDevices,
-  collectReadings: ({ db, monitoredDevices, now }) =>
-    collectXSenseReadingsInDb(db, monitoredDevices, now),
+  collectReadings: ({ db, monitoredDevices, now, deadlineMs }) =>
+    collectXSenseReadingsInDb(db, monitoredDevices, now, deadlineMs),
 };

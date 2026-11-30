@@ -223,3 +223,14 @@ export const deviceEvents = pgTable(
     index('idx_device_events_device_time').on(table.deviceId, table.occurredAt),
   ]
 );
+
+export const loginRateLimits = pgTable(
+  'login_rate_limits',
+  {
+    key: text('key').primaryKey(),
+    failedCount: integer('failed_count').notNull().default(0),
+    lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }).defaultNow().notNull(),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  },
+  (table) => [index('idx_login_rate_limits_last_attempt').on(table.lastAttemptAt)]
+);

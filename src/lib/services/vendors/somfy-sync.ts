@@ -14,11 +14,12 @@ import {
   ensureMissingRoomsInDemo,
   seedDefaultDataIfEmpty,
 } from '@/lib/services/shared';
-import type {
-  VendorCollectionResult,
-  VendorRoomSyncResult,
-  VendorServerPlugin,
-  VendorSyncResult,
+import {
+  hasCollectionBudget,
+  type VendorCollectionResult,
+  type VendorRoomSyncResult,
+  type VendorServerPlugin,
+  type VendorSyncResult,
 } from '@/lib/services/vendors/types';
 import {
   backfillMissingReadingRoomId,
@@ -391,7 +392,8 @@ export async function syncSomfyDevices(): Promise<VendorSyncResult> {
 export async function collectSomfyReadingsInDb(
   db: AppDatabase,
   somfyDevices: Array<typeof devices.$inferSelect>,
-  now: Date
+  now: Date,
+  deadlineMs?: number
 ): Promise<VendorCollectionResult> {
   const somfyCfg = getSomfyConfig();
   if (somfyDevices.length === 0 || !somfyCfg.configured) {
@@ -515,7 +517,9 @@ export async function collectSomfyReadingsInDb(
   }
 
   // Historique natif Somfy Overkiz (GET /history/executions, y compris RTS & scénarios)
-  const somfyExecs = await fetchSomfyHistoryExecutions(res.baseUrl, res.sessionCookie);
+  const somfyExecs = hasCollectionBudget(deadlineMs)
+    ? await fetchSomfyHistoryExecutions(res.baseUrl, res.sessionCookie)
+    : [];
   if (somfyExecs.length > 0) {
     const sinceMs = now.getTime() - 24 * 3_600_000;
     const sfByExtId = new Map(res.inventory.devices.map((sf) => [sf.externalId, sf]));
@@ -735,8 +739,8 @@ export const somfyPlugin: VendorServerPlugin = {
     conn?.status === 'connected' ||
     mappedDevices.some((d) => d.systems.includes('somfy')),
   syncDevices: syncSomfyDevices,
-  collectReadings: ({ db, monitoredDevices, now }) =>
-    collectSomfyReadingsInDb(db, monitoredDevices, now),
+  collectReadings: ({ db, monitoredDevices, now, deadlineMs }) =>
+    collectSomfyReadingsInDb(db, monitoredDevices, now, deadlineMs),
   syncRooms: syncRoomsFromSomfy,
   isReadyForRoomSync: async (db) => (!db ? true : getSomfyConfig().configured),
 };

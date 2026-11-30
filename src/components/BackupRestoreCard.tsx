@@ -398,6 +398,13 @@ export function BackupRestoreCard({ data, onRefresh }: BackupRestoreCardProps) {
                     automations: exportSuccess.stats.automations,
                     metrics: exportSuccess.stats.metricReadings.toLocaleString(intlLocale),
                   })}
+                  {(exportSuccess.stats.deviceEvents ?? 0) > 0 && (
+                    <>
+                      {' · '}
+                      {t('backup.statEvents')}:{' '}
+                      {(exportSuccess.stats.deviceEvents ?? 0).toLocaleString(intlLocale)}
+                    </>
+                  )}
                 </p>
               )}
             </div>
@@ -521,6 +528,12 @@ export function BackupRestoreCard({ data, onRefresh }: BackupRestoreCardProps) {
                 <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5">
                   <div className="text-slate-400">{t('backup.statLogs')}</div>
                   <div className="font-semibold text-white">{preview.stats.collectionLogs}</div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 col-span-2 sm:col-span-4">
+                  <div className="text-slate-400">{t('backup.statEvents')}</div>
+                  <div className="font-semibold text-white">
+                    {(preview.stats.deviceEvents ?? 0).toLocaleString(intlLocale)}
+                  </div>
                 </div>
               </div>
 
@@ -697,6 +710,12 @@ export function BackupRestoreCard({ data, onRefresh }: BackupRestoreCardProps) {
                   automations: importResult.imported.automations,
                   metrics: importResult.imported.metricReadings,
                 })}
+                {(importResult.imported.deviceEvents ?? 0) > 0 && (
+                  <>
+                    {' · '}
+                    {t('backup.statEvents')}: {importResult.imported.deviceEvents}
+                  </>
+                )}
                 {importResult.skippedMetricsDuplicates > 0 &&
                   t('backup.duplicatesSkipped', {
                     count: importResult.skippedMetricsDuplicates,

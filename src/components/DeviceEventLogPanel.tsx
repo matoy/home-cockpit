@@ -12,6 +12,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { buildDeviceEventsCsv, triggerCsvDownload } from '@/lib/csv-export';
+import { formatLocalizedDeviceEvent } from '@/lib/event-i18n';
 import { useI18n } from './I18nProvider';
 import type { DeviceEventSeverity, EnrichedDeviceEventItem } from '@/types';
 
@@ -193,10 +194,7 @@ export function DeviceEventLogPanel({
         ) : (
           filteredEvents.map((ev) => {
             const isCloud = ev.source !== 'state_diff';
-            const transitionText =
-              ev.prevValue && ev.newValue
-                ? `${ev.prevValue} → ${ev.newValue}`
-                : ev.newValue ?? ev.prevValue ?? null;
+            const localized = formatLocalizedDeviceEvent(ev, t);
 
             return (
               <div
@@ -216,7 +214,7 @@ export function DeviceEventLogPanel({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-medium text-slate-200 truncate">{ev.deviceName}</span>
                       <span className="text-slate-500">·</span>
-                      <span className="text-slate-300 truncate">{ev.summary}</span>
+                      <span className="text-slate-300 truncate">{localized.summary}</span>
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500">
                       <span
@@ -226,10 +224,10 @@ export function DeviceEventLogPanel({
                       <span>{ev.roomName}</span>
                       <span>·</span>
                       <span className="font-mono">{formatTime(ev.occurredAt)}</span>
-                      {transitionText && (
+                      {localized.transition && (
                         <>
                           <span>·</span>
-                          <span className="font-mono text-slate-300">{transitionText}</span>
+                          <span className="font-mono text-slate-300">{localized.transition}</span>
                         </>
                       )}
                     </div>
@@ -250,7 +248,7 @@ export function DeviceEventLogPanel({
                     ) : (
                       <Cpu className="h-2.5 w-2.5" />
                     )}
-                    {ev.origin || (isCloud ? t('events.badgeCloud') : t('events.badgeDiff'))}
+                    {localized.origin || (isCloud ? t('events.badgeCloud') : t('events.badgeDiff'))}
                   </span>
 
                   <span

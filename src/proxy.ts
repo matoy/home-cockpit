@@ -143,15 +143,60 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function generateCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function buildCspHeader(nonce: string): string {
+  const isDev = process.env.NODE_ENV !== 'production';
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ');
+}
+
+function nextWithCsp(request: NextRequest, nonce: string, csp: string): NextResponse {
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('Content-Security-Policy', csp);
+  const response = NextResponse.next({
+    request: { headers: requestHeaders },
+  });
+  response.headers.set('Content-Security-Policy', csp);
+  return response;
+}
+
+function withCsp(response: NextResponse, csp: string): NextResponse {
+  response.headers.set('Content-Security-Policy', csp);
+  return response;
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (
-    pathname.startsWith('/_next') ||
-    pathname.startsWith('/favicon') ||
-    PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
-  ) {
+  if (pathname.startsWith('/_next') || pathname.startsWith('/favicon')) {
     return NextResponse.next();
+  }
+
+  const nonce = generateCspNonce();
+  const csp = buildCspHeader(nonce);
+
+  if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return nextWithCsp(request, nonce, csp);
   }
 
   const appPassword = process.env.APP_PASSWORD?.trim() ?? '';
@@ -167,17 +212,23 @@ export async function proxy(request: NextRequest) {
   if (!anyAuthConfigured || (process.env.NODE_ENV === 'production' && !primarySecret)) {
     if (process.env.NODE_ENV === 'production') {
       if (pathname.startsWith('/api/')) {
-        return NextResponse.json(
-          { error: 'APP_PASSWORD ou AUTH_OIDC_* (+ AUTH_SESSION_SECRET) doit être configuré en production.' },
-          { status: 503 }
+        return withCsp(
+          NextResponse.json(
+            { error: 'APP_PASSWORD ou AUTH_OIDC_* (+ AUTH_SESSION_SECRET) doit être configuré en production.' },
+            { status: 503 }
+          ),
+          csp
         );
       }
-      return new NextResponse(
-        'Accès bloqué : configurez APP_PASSWORD ou AUTH_OIDC_* (+ AUTH_SESSION_SECRET) dans les variables d’environnement.',
-        { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }
+      return withCsp(
+        new NextResponse(
+          'Accès bloqué : configurez APP_PASSWORD ou AUTH_OIDC_* (+ AUTH_SESSION_SECRET) dans les variables d’environnement.',
+          { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }
+        ),
+        csp
       );
     }
-    return NextResponse.next();
+    return nextWithCsp(request, nonce, csp);
   }
 
   const cookieToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -188,15 +239,15 @@ export async function proxy(request: NextRequest) {
   );
 
   if (isValid) {
-    return NextResponse.next();
+    return nextWithCsp(request, nonce, csp);
   }
 
   if (pathname.startsWith('/api/')) {
-    return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
+    return withCsp(NextResponse.json({ error: 'Non authentifié' }, { status: 401 }), csp);
   }
 
   const loginUrl = new URL('/login', request.url);
-  return NextResponse.redirect(loginUrl);
+  return withCsp(NextResponse.redirect(loginUrl), csp);
 }
 
 export const config = {

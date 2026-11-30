@@ -1,9 +1,9 @@
 # Home Cockpit
 
-[![CI (main)](https://github.com/matoy/tuya-power-temp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/matoy/tuya-power-temp/actions/workflows/ci.yml?query=branch%3Amain)
-[![CI (dev)](https://github.com/matoy/tuya-power-temp/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/matoy/tuya-power-temp/actions/workflows/ci.yml?query=branch%3Adev)
+[![CI (main)](https://github.com/matoy/home-cockpit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/matoy/home-cockpit/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI (dev)](https://github.com/matoy/home-cockpit/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/matoy/home-cockpit/actions/workflows/ci.yml?query=branch%3Adev)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Ecosystems: 8 Vendors + Manual](https://img.shields.io/badge/Ecosystems-8_Vendors_%2B_Manual-6366F1)](#supported-ecosystems)
+[![Ecosystems: 9 Vendors + Manual](https://img.shields.io/badge/Ecosystems-9_Vendors_%2B_Manual-6366F1)](#supported-ecosystems)
 [![i18n: EN | FR | ES | DE | IT](https://img.shields.io/badge/i18n-EN_%7C_FR_%7C_ES_%7C_DE_%7C_IT-10B981)](#key-features)
 [![Auth: OIDC SSO / Password](https://img.shields.io/badge/Auth-OIDC_SSO_%2F_Password-F59E0B)](docs/AUTH_IDP.md)
 
@@ -16,30 +16,30 @@
 [![Vitest](https://img.shields.io/badge/Tested_with-Vitest-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
 [![Deploy on Vercel](https://img.shields.io/badge/Deploy-Vercel-000000?logo=vercel&logoColor=white)](#production-deployment-vercel--neon--cron)
 
-**Home Cockpit** is a full-stack multi-vendor smart home monitoring and analytics dashboard built with Next.js 16, Drizzle ORM, and PostgreSQL (Neon). It unifies power metering, indoor climate telemetry, covers, HVAC units, connected appliances, safety detectors, cross-vendor device deduplication, and electricity tariff cost analytics inside a single cockpit.
+**Home Cockpit** is a full-stack multi-vendor smart home monitoring and analytics dashboard built with Next.js 16, Drizzle ORM, and PostgreSQL (Neon). It unifies power metering, Linky utility curve comparison, indoor climate telemetry, covers, HVAC units, connected appliances, safety detectors, cross-vendor device deduplication, unified Cloud/state-diff event journals, and electricity tariff cost analytics inside a single cockpit.
 
 ---
 
 ## Key Features
 
-- **12 Dedicated Tabs**:
-  - **Overview** — Real-time consumption, indoor temperature & humidity, alerts, connected ecosystems, and top power consumers.
-  - **Rooms** — Room-by-room comfort monitoring with configurable min/max temperature and humidity thresholds and cross-vendor room sync.
-  - **Energy** — Power consumption history, energy source breakdown (`total_energy` vs integrated `power_w`), and estimated EUR costs.
-  - **Climate** — Multi-room temperature and humidity comparison charts and comfort deviation tracking.
-  - **Covers** — Unified view of shutters, blinds, awnings, and gates (position %, tilt/orientation, radio protocol, RSSI).
-  - **Appliances & HVAC** — Heat pumps, split AC units, and connected household appliances with active programs and remaining time.
-  - **Security** — Smoke/CO alarms, water leak sensors, online/offline diagnostics, and battery levels.
-  - **Contacts** — Door and window contact sensors with open/closed state tracking.
-  - **Automations** — Synced cloud rules and scenes from Tuya Smart.
-  - **Tariffs** — French-style **BASE** and **HP/HC** (peak/off-peak) electricity tariff engine with monthly subscription calculation and historical periods.
-  - **Systems & Connections** — Unified management hub for all 8 cloud integrations, sync logs, manual device creation, encrypted Gzip JSON backup & restore, and diagnostics.
+- **14 Dedicated Tabs** (with custom calendar & quarter-hour time range picker):
+  - **Overview** — Real-time consumption, Linky coverage indicator, indoor temperature & humidity, active alerts, connected ecosystems, and top power consumers.
+  - **Health** — System diagnostics (offline alerts with per-device exemption, low batteries, room climate warnings, automation conflicts).
+  - **Energy & Costs** — Stacked room/device energy/power/TTC cost charts (slot totals + share % tooltips, CSV export), Linky reference banner, HP/HC/Tempo & full-bill breakdown.
+  - **Climate** — Multi-room temperature/humidity comparison, dew point, CSV export, and comfort deviation tracking.
+  - **Openings** — Door and window contact sensors with unified Cloud/poll-diff event journal and CSV export.
+  - **Shutters & Blinds** — Unified view of shutters, blinds, awnings, and gates (position %, tilt/orientation, per-device yellow tab badge rule inversion, Somfy `/history/executions` & Tuya Cloud logs + CSV export).
+  - **HVAC & Heat Pumps** — Heat pumps & Daikin split AC units with ON/OFF, mode, setpoint, and ventilation/error event journal.
+  - **Security & Sensors** — Smoke/CO alarms, water leak sensors, Xiaomi Mi Home home devices, X-Sense/Xiaomi Cloud logs, and battery monitoring.
+  - **Automations** — Synced cloud rules and scenes from Tuya Smart with device coverage insights.
+  - **Devices** — Full device inventory, custom names, room assignment, DP auto-detection/mapping, multi-vendor deduplication/linking, and safe single/bulk deletion.
+  - **Rooms** — Room-by-room comfort target ranges (temperature/humidity min/max) and cross-vendor room sync.
+  - **Systems** — Unified management hub for all 9 cloud integrations, sync logs, manual device creation, and SHA-256 verified Gzip JSON backup & restore.
+  - **kWh Tariffs** — **BASE**, **HP/HC**, and **EDF Tempo** (Blue/White/Red) tariff engine with HT-default editing + TTC correspondence, configurable **Contributions & Taxes** (`€/kWh` or `€/month` per tariff period), and pro-rata invoicing.
   - **Setup Guide** — Interactive step-by-step setup wizard with dynamic redirect URIs and copyable configuration snippets.
-- **5-Language Internationalization (i18n)**: Automatic browser locale detection + switcher for **English (`en`)**, **Français (`fr`)**, **Español (`es`)**, **Deutsch (`de`)**, and **Italiano (`it`)**, backed by localized vendor status formatters and `Intl` date/number formatting.
-- **Identity Provider (IdP / OIDC) & Password Auth**: Built-in OpenID Connect SSO client (Discovery, PKCE `S256`, JWKS `id_token` verification, email/domain allow-listing) compatible with Google, Authentik, Keycloak, Entra ID, and more — usable alone or alongside `APP_PASSWORD` ([`docs/AUTH_IDP.md`](docs/AUTH_IDP.md)).
-- **Cross-Vendor Device Linking & Deduplication**: Merge identical physical devices exposed by multiple clouds (e.g., Tuya + Google Home) into a single canonical device while choosing a primary telemetry source and preserving multi-vendor links.
-- **Zero-Config Demo Mode**: Works immediately without a database or vendor credentials using an interactive in-memory demo store populated with realistic multi-vendor devices, rooms, and historical telemetry.
-- **Encrypted Token Storage & Full Backup**: OAuth/QR tokens stored in PostgreSQL using **AES-256-GCM**, plus Gzip-compressed JSON export/import (`Merge` or `Replace all` modes).
+- **5-Language Internationalization (i18n)**: Automatic browser locale detection + switcher for **English (`en`)**, **Français (`fr`)**, **Español (`es`)**, **Deutsch (`de`)**, and **Italiano (`it`)**, backed by localized vendor status formatters, localized event logs, Dark/Light theme SSR persistence, and `Intl` date/number formatting.
+- **Security Hardening**: OpenID Connect SSO client (Discovery, PKCE `S256`, JWKS `id_token` verification, email/domain allow-listing) compatible with Google, Authentik, Keycloak, Entra ID, and more ([`docs/AUTH_IDP.md`](docs/AUTH_IDP.md)), DB-persisted login brute-force rate limiting (`login_rate_limits`), **AES-256-GCM** encrypted token storage, per-request CSP nonces (`'strict-dynamic'`), and SHA-256 tamper-checked backups.
+- **Zero-Config Demo Mode**: Works immediately without a database or vendor credentials using an interactive in-memory demo store populated with realistic multi-vendor devices, rooms, events, and historical telemetry.
 
 ---
 
@@ -47,44 +47,49 @@
 
 | Vendor ID (`VendorId`) | Ecosystem | Auth / Protocol | Primary Capabilities |
 | :--- | :--- | :--- | :--- |
-| `tuya` | **Tuya / Smart Life** | Access ID & Secret (HMAC Cloud API v2) | Power meters, plugs, climate sensors, contact sensors, automations |
+| `tuya` | **Tuya / Smart Life** | Access ID & Secret (HMAC Cloud API v2) | Power meters, plugs, climate sensors, contact/security sensors, shutters, automations, paginated report-logs |
+| `conso_api` | **Enedis Linky (Conso API)** | Bearer Token (`conso.boris.sh`, PRM) | Read-only J-1 daily kWh, 30m load curve, max VA power peak, unmeasured baseline with anti-ban throttling |
 | `google_home` | **Google Home / Nest** | OAuth 2.0 (Home MCP JSON-RPC or SDM API) | Thermostats, sensors, room discovery, cross-vendor linking |
 | `kasa` | **TP-Link Kasa Cloud** | Email / Password (Kasa Cloud JSON-RPC) | Smart plugs (`KP115` / `HS110`), real-time power & daily energy |
 | `home_connect` | **Bosch / Siemens Home Connect** | OAuth 2.0 (Simulator & Production) | Washers, dryers, dishwashers, ovens, active programs, door alerts |
-| `somfy` | **Somfy TaHoma / Overkiz** | Email / Password (Overkiz Cloud API) | Shutters, blinds, exterior screens, garage doors, gates |
-| `daikin` | **Daikin Onecta** | OAuth 2.0 (PKCE / OAuth Flow) | Air conditioning splits, heat pumps, setpoints, COP / energy stats |
-| `xsense` | **X-Sense** | Email / Password (`xsense-api` Cloud) | Smoke, CO, and water-leak alarms, base stations, battery status |
-| `xiaomi` | **Xiaomi Home** | Email / Password, 2FA, or QR Login (`MiOT`) | Climate sensors, fans, purifiers, plugs, room sync |
+| `somfy` | **Somfy TaHoma / Overkiz** | Email / Password (Overkiz Cloud API) | Shutters, blinds, exterior screens, garage doors, gates, `/history/executions` (incl. RTS & scenarios) |
+| `daikin` | **Daikin Onecta** | OAuth 2.0 (PKCE / OAuth Flow) | Air conditioning splits, heat pumps, setpoints, COP / energy stats, parameter change logs |
+| `xsense` | **X-Sense** | Email / Password (`xsense-api` Cloud) | Smoke, CO, and water-leak alarms, base stations, Cloud event history, battery status |
+| `xiaomi` | **Xiaomi Home** | Email / Password, 2FA, or QR Login (`MiOT`) | Climate sensors, security detectors, purifiers, plugs, `/user/get_user_device_data` event logs |
 | *Manual* | **Manual Devices** | Built-in UI & API | Custom/offline hardware and standalone room assignment |
 
 ---
 
 ## Architecture Overview
 
-Home Cockpit is structured around declarative vendor registries (`VENDOR_REGISTRY` and `VENDOR_SERVER_PLUGINS`) so new ecosystems integrate cleanly without wiring boilerplate across every layer:
+Home Cockpit is structured around declarative vendor registries (`VENDOR_REGISTRY`, `VENDOR_SERVER_PLUGINS`, and `VENDOR_DISPLAY_EXTRACTORS`) so new ecosystems integrate cleanly without wiring boilerplate across every layer:
 
 ```mermaid
 flowchart LR
-  UI["Next.js 16 App Router UI (12 Tabs + UI Kit + 5-Lang i18n)"] --> API["API Routes (/api/dashboard, /api/vendors/[vendor]/sync|disconnect, /api/schedule/collect)"]
+  UI["Next.js 16 App Router UI (14 Tabs + UI Kit + 5-Lang i18n)"] --> API["API Routes (/api/dashboard, /api/vendors/[vendor]/sync|disconnect, /api/schedule/collect)"]
   API --> Facade["Service Layer (src/lib/services/*)"]
   Facade --> Plugins["VENDOR_SERVER_PLUGINS Registry (src/lib/services/vendors/)"]
-  Plugins --> Clients["Vendor API Clients & Localized Display Extractors (src/lib/vendors/)"]
+  Plugins --> Clients["Vendor API Clients, Cloud Logs & Display Extractors (src/lib/vendors/)"]
   Facade --> DB["Drizzle ORM + PostgreSQL (Neon)"]
   UI --> Display["VENDOR_DISPLAY_EXTRACTORS (src/lib/vendors/display-registry.ts)"]
 ```
 
 ### Database Schema (`src/db/schema.ts`)
 
-PostgreSQL schema managed with Drizzle ORM (`npm run db:push`):
+PostgreSQL schema managed with Drizzle ORM (`npm run db:push`) and idempotent startup self-healing:
 
 1. `rooms` — Room definitions with custom icon, color, and comfort target ranges (temperature/humidity min/max).
-2. `devices` — Unified physical device inventory, category, network metadata (`ip_address`, `mac_address`), DP config, and latest cached telemetry.
+2. `devices` — Unified physical device inventory, category, network metadata (`ip_address`, `mac_address`), DP config, alert/badge preferences, and latest cached telemetry.
 3. `device_vendor_links` — Many-to-one mapping between vendor external IDs (`(vendor, external_id)`) and canonical devices, supporting multi-vendor deduplication.
 4. `vendor_connections` — Per-vendor mode, sync status, AES-256-GCM encrypted OAuth/QR tokens, and error state.
-5. `metric_readings` — Time-series telemetry (power, voltage, energy, temperature, humidity, contact state, cover position).
-6. `tariff_periods` — Electricity pricing contracts (`BASE` or `HP/HC`), time slots, and monthly subscription fees.
-7. `collection_logs` — Audit trail for manual and scheduled 30-minute telemetry collection runs.
-8. `automations` — Synced cloud rules, triggers, and actions.
+5. `metric_readings` — Time-series telemetry (power, voltage, energy, temperature, humidity, contact state, cover position), automatically rolled up after `METRICS_RAW_RETENTION_DAYS` (default 90d) and pruned after `METRICS_DAILY_RETENTION_DAYS` (default 730d).
+6. `meter_readings` — Enedis Linky meter curves (`daily_kwh`, `load_curve_30m`, `max_power_daily`).
+7. `device_events` — Unified deduplicated event journal (`contact`, `cover`, `hvac`, `security`) combining native Cloud logs and collection state-diffs, pruned after `EVENTS_RETENTION_DAYS` (default 90d).
+8. `tariff_periods` — Electricity pricing contracts (`BASE`, `HP/HC`, `TEMPO`), HT rates, VAT rates, monthly subscriptions, and configurable Contributions & Taxes.
+9. `collection_logs` — Audit trail for manual and scheduled collection runs (keeps latest 500 runs).
+10. `automations` — Synced cloud rules, triggers, and actions.
+11. `alert_events` — Outbound alerting deduplication & retention schedule state.
+12. `login_rate_limits` — Serverless-safe persistent login brute-force tracking.
 
 ---
 
@@ -142,6 +147,8 @@ See [`.env.example`](.env.example) for the complete annotated template.
 | **Daikin** | `DAIKIN_CLIENT_ID`, `DAIKIN_CLIENT_SECRET`, `DAIKIN_REDIRECT_URI` | For Daikin Onecta | Daikin Developer Portal OAuth credentials |
 | **X-Sense** | `XSENSE_EMAIL`, `XSENSE_PASSWORD` | For X-Sense | Dedicated secondary shared-account credentials |
 | **Xiaomi** | `XIAOMI_USERNAME`, `XIAOMI_PASSWORD`, `XIAOMI_REGION` | Optional (`env` auth) | Xiaomi account fallback (`de`, `cn`, `us`, `sg`, `ru`, `i2`); interactive 2FA/QR also supported in UI |
+| **Conso API** | `CONSO_API_PRM`, `CONSO_API_TOKEN`, `CONSO_API_SUBSCRIBED_KVA` | For Linky | Enedis PRM (14 digits) & `conso.boris.sh` token (or configure encrypted in UI) |
+| **Retention & Cron** | `METRICS_RAW_RETENTION_DAYS`, `METRICS_DAILY_RETENTION_DAYS`, `EVENTS_RETENTION_DAYS`, `COLLECTION_TIME_BUDGET_MS` | Optional | Auto-rollup (90d), metrics prune (730d), `device_events` prune (90d), cron time budget (45s) |
 
 ---
 
@@ -158,7 +165,7 @@ See [`.env.example`](.env.example) for the complete annotated template.
 ### Branching & CI/CD Workflow
 
 - Active development happens on the **`dev`** branch (Vercel preview deployments on `dev` are disabled via `vercel.json`).
-- Pushing to `dev` automatically runs the GitHub Actions `quality-and-build` job (`typecheck`, `lint`, `npm test`, `npm run build`).
+- Pushing to `dev` automatically runs the GitHub Actions `quality-and-build` job (`typecheck`, `lint`, `npm run test:coverage` with thresholds, `npm run build`, and Playwright Chromium E2E `npm run test:e2e`).
 - When all checks pass on `dev`, `promote-to-main` automatically syncs `dev` into `main`, which triggers the production deployment on **Vercel** (set a `PROMOTE_TOKEN` secret if branch protection on `main` blocks `GITHUB_TOKEN`).
 
 ---
@@ -173,7 +180,8 @@ See [`.env.example`](.env.example) for the complete annotated template.
 | `npm run lint` | Run ESLint 9 (`eslint .`) |
 | `npm run typecheck` | Run TypeScript compiler check (`tsc --noEmit`) |
 | `npm test` | Run automated Vitest test suite (`vitest run`) |
-| `npm run test:coverage` | Run Vitest with V8 code coverage report |
+| `npm run test:coverage` | Run Vitest with V8 code coverage report & thresholds |
+| `npm run test:e2e` | Run Playwright Chromium end-to-end suite in Demo Mode |
 | `npm run test:watch` | Run Vitest in interactive watch mode |
 | `npm run db:push` | Push Drizzle schema directly to PostgreSQL |
 | `npm run db:generate` | Generate Drizzle SQL migrations |

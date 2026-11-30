@@ -24,6 +24,10 @@ describe('Next.js proxy authentication & route protection', () => {
       const res = await proxy(new NextRequest(`https://cockpit.local${path}`));
       expect(res.status).toBe(200);
       expect(res.headers.get('x-middleware-next')).toBe('1');
+      const csp = res.headers.get('content-security-policy');
+      expect(csp).toContain("script-src 'self' 'nonce-");
+      expect(csp).toContain("'strict-dynamic'");
+      expect(csp).not.toContain("script-src 'self' 'unsafe-inline'");
     }
   });
 
@@ -88,5 +92,22 @@ describe('Next.js proxy authentication & route protection', () => {
       })
     );
     expect(expiredRes.status).toBe(401);
+  });
+
+  it('generates distinct per-request CSP nonces across sequential page requests', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('APP_PASSWORD', 'prod-secret');
+
+    const res1 = await proxy(new NextRequest('https://cockpit.local/login'));
+    const res2 = await proxy(new NextRequest('https://cockpit.local/login'));
+
+    const csp1 = res1.headers.get('content-security-policy') ?? '';
+    const csp2 = res2.headers.get('content-security-policy') ?? '';
+    const nonce1 = csp1.match(/'nonce-([^']+)'/)?.[1];
+    const nonce2 = csp2.match(/'nonce-([^']+)'/)?.[1];
+
+    expect(nonce1).toBeTruthy();
+    expect(nonce2).toBeTruthy();
+    expect(nonce1).not.toBe(nonce2);
   });
 });

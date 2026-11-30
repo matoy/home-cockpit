@@ -14,11 +14,12 @@ import {
   ensureSchemaInitialized,
   seedDefaultDataIfEmpty,
 } from '@/lib/services/shared';
-import type {
-  VendorCollectionResult,
-  VendorRoomSyncResult,
-  VendorServerPlugin,
-  VendorSyncResult,
+import {
+  hasCollectionBudget,
+  type VendorCollectionResult,
+  type VendorRoomSyncResult,
+  type VendorServerPlugin,
+  type VendorSyncResult,
 } from '@/lib/services/vendors/types';
 import {
   backfillMissingReadingRoomId,
@@ -320,7 +321,8 @@ export async function syncXiaomiDevices(): Promise<VendorSyncResult> {
 export async function collectXiaomiReadingsInDb(
   db: AppDatabase,
   xiaomiDevices: Array<typeof devices.$inferSelect>,
-  now: Date
+  now: Date,
+  deadlineMs?: number
 ): Promise<VendorCollectionResult> {
   if (xiaomiDevices.length === 0) {
     return { devicesCount: 0, updatedCount: 0, readingsInserted: 0 };
@@ -474,6 +476,7 @@ export async function collectXiaomiReadingsInDb(
   const endSec = Math.floor(now.getTime() / 1000);
   const startSec = endSec - 12 * 3600;
   for (const target of eventLogTargets.slice(0, 8)) {
+    if (!hasCollectionBudget(deadlineMs)) break;
     const logs = await fetchXiaomiDeviceEventLogs({
       session,
       did: target.externalId,
@@ -637,8 +640,8 @@ export const xiaomiPlugin: VendorServerPlugin = {
     return cfg.configured || connected;
   },
   syncDevices: syncXiaomiDevices,
-  collectReadings: ({ db, monitoredDevices, now }) =>
-    collectXiaomiReadingsInDb(db, monitoredDevices, now),
+  collectReadings: ({ db, monitoredDevices, now, deadlineMs }) =>
+    collectXiaomiReadingsInDb(db, monitoredDevices, now, deadlineMs),
   syncRooms: syncRoomsFromXiaomi,
   isReadyForRoomSync: async (db) => {
     if (!db) return true;

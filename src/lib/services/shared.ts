@@ -363,6 +363,7 @@ export async function ensureSchemaInitialized(db: AppDatabase): Promise<void> {
             AND to_regclass('public.alert_events') IS NOT NULL
             AND to_regclass('public.meter_readings') IS NOT NULL
             AND to_regclass('public.device_events') IS NOT NULL
+            AND to_regclass('public.login_rate_limits') IS NOT NULL
             AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'systems')
             AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'ignore_offline_alert')
             AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'invert_cover_badge')
@@ -672,6 +673,17 @@ export async function ensureSchemaInitialized(db: AppDatabase): Promise<void> {
       `);
       await db.execute(sql`
         CREATE INDEX IF NOT EXISTS "idx_device_events_device_time" ON "device_events" ("device_id", "occurred_at")
+      `);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "login_rate_limits" (
+          "key" text PRIMARY KEY NOT NULL,
+          "failed_count" integer DEFAULT 0 NOT NULL,
+          "last_attempt_at" timestamp with time zone DEFAULT now() NOT NULL,
+          "locked_until" timestamp with time zone
+        )
+      `);
+      await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS "idx_login_rate_limits_last_attempt" ON "login_rate_limits" ("last_attempt_at")
       `);
       await db.execute(sql`
         INSERT INTO "device_vendor_links" ("device_id", "vendor", "external_id", "external_name", "is_primary_telemetry")
