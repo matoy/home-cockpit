@@ -49,6 +49,7 @@ export const devices = pgTable('devices', {
   isOnline: boolean('is_online').default(true).notNull(),
   isMonitored: boolean('is_monitored').default(true).notNull(),
   ignoreOfflineAlert: boolean('ignore_offline_alert').default(false).notNull(),
+  invertCoverBadge: boolean('invert_cover_badge').default(false).notNull(),
   excludeFromTotals: boolean('exclude_from_totals').default(false).notNull(),
   energyMode: text('energy_mode').default('hybrid').notNull(),
   dpConfig: jsonb('dp_config').$type<DpConfig>().notNull().default({}),

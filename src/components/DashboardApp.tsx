@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { OverviewTab } from './OverviewTab';
 import { CustomRangePicker } from './CustomRangePicker';
-import { extractCoverSummary } from '@/lib/covers-utils';
+import { doesCoverCountInBadge, extractCoverSummary } from '@/lib/covers-utils';
 import {
   canShiftCustomRangeForward,
   formatCompactRangeLabel,
@@ -535,7 +535,7 @@ export function DashboardApp({
       }
 
       const cover = extractCoverSummary(d, locale);
-      if (cover !== null && (cover.state === 'open' || cover.state === 'partial')) {
+      if (cover !== null && doesCoverCountInBadge(cover.state, d.invertCoverBadge)) {
         coversOpen++;
       }
 
@@ -972,6 +972,15 @@ export function DashboardApp({
             data={data}
             onNavigateTab={setActiveTab}
             onResetGlobalFilters={() => void handleResetGlobalFilters()}
+            onDevicePatched={(updated) =>
+              setData((prev) => ({
+                ...prev,
+                devices: prev.devices.map((d) =>
+                  d.id === updated.id ? { ...d, ...updated } : d
+                ),
+              }))
+            }
+            onRefresh={() => fetchDashboard(range, roomId)}
           />
         )}
         {activeTab === 'hvac' && (

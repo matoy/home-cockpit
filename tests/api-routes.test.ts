@@ -147,6 +147,14 @@ describe('API route security & input validation', () => {
     );
     expect(badEnergyMode.status).toBe(400);
 
+    const badInvertCoverBadge = await devicesPatch(
+      new Request('https://cockpit.local/api/devices', {
+        method: 'PATCH',
+        body: JSON.stringify({ id: device.id, invertCoverBadge: 'yes' }),
+      })
+    );
+    expect(badInvertCoverBadge.status).toBe(400);
+
     const patchedRes = await devicesPatch(
       new Request('https://cockpit.local/api/devices', {
         method: 'PATCH',
@@ -154,6 +162,7 @@ describe('API route security & input validation', () => {
           id: device.id,
           name: 'Meter Lab Updated',
           energyMode: 'integration',
+          invertCoverBadge: true,
           injectedField: 'should-not-stick',
         }),
       })
@@ -162,6 +171,7 @@ describe('API route security & input validation', () => {
     const patchedJson = (await patchedRes.json()) as { device: Record<string, unknown> };
     expect(patchedJson.device.name).toBe('Meter Lab Updated');
     expect(patchedJson.device.energyMode).toBe('integration');
+    expect(patchedJson.device.invertCoverBadge).toBe(true);
     expect(patchedJson.device.injectedField).toBeUndefined();
 
     const deletedRes = await devicesDelete(

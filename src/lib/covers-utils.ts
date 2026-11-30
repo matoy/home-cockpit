@@ -679,6 +679,16 @@ export function extractCoverSummary(
   };
 }
 
+export function doesCoverCountInBadge(
+  state: CoverPositionState,
+  invertCoverBadge?: boolean
+): boolean {
+  if (invertCoverBadge) {
+    return state === 'closed' || state === 'partial';
+  }
+  return state === 'open' || state === 'partial';
+}
+
 export function formatCoverCompactSummary(summary: CoverSummary): string {
   const protoTag = summary.protocol === 'Tuya' ? 'Tuya' : `Somfy ${summary.protocol}`;
   return `${protoTag} • ${summary.stateLabel}`;

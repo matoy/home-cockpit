@@ -183,4 +183,20 @@ describe('backup-service Gzip export, preview, and restore', () => {
     const badJsonGz = zlib.gzipSync(Buffer.from(JSON.stringify({ format: 'wrong' }), 'utf8'));
     await expect(previewBackupArchive(badJsonGz)).rejects.toThrow();
   });
+
+  it('preserves invertCoverBadge across Gzip backup export and restore', async () => {
+    const state = getDemoState();
+    const coverDev = state.devices[0];
+    coverDev.invertCoverBadge = true;
+
+    const exported = await exportBackupArchive({ metricsRange: 'none' });
+    const exportedDev = exported.archive.data.devices.find((d) => d.id === coverDev.id);
+    expect(exportedDev?.invertCoverBadge).toBe(true);
+
+    // Mutate live state then restore from archive
+    coverDev.invertCoverBadge = false;
+    await importBackupArchive(exported.buffer, { mode: 'replace', importMetrics: false });
+    const restoredDev = getDemoState().devices.find((d) => d.id === coverDev.id);
+    expect(restoredDev?.invertCoverBadge).toBe(true);
+  });
 });

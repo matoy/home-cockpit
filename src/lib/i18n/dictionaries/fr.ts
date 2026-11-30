@@ -481,6 +481,14 @@ export const fr = {
   'covers.movementsShort': '{count} mouv.',
   'covers.lastMoveTitle': 'Dernier changement : {date}',
   'covers.batteryShort': 'Batt. {pct}%',
+  'covers.badgeRuleOpen': 'Bulle : si ouvert',
+  'covers.badgeRuleClosed': 'Bulle : si fermé',
+  'covers.badgeRuleToggleToClosed':
+    "Compté dans la bulle jaune lorsqu'ouvert ou partiel. Cliquer pour compter lorsqu'il est fermé ou partiel.",
+  'covers.badgeRuleToggleToOpen':
+    "Compté dans la bulle jaune lorsqu'il est fermé ou partiel. Cliquer pour revenir au comptage lorsqu'ouvert ou partiel.",
+  'covers.countedInTabBadge': "Compté actuellement dans la bulle jaune de l'onglet",
+  'covers.badgeToggleError': "Impossible de mettre à jour la règle de comptage de l'appareil.",
   'covers.activityTitle': 'Activité des volets & stores sur la période',
   'covers.activitySub':
     'Nombre de mouvements détectés et de relevés en position ouverte / partielle',

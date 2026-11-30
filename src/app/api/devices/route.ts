@@ -102,6 +102,8 @@ export async function POST(request: Request) {
       isMonitored: typeof body.isMonitored === 'boolean' ? body.isMonitored : true,
       ignoreOfflineAlert:
         typeof body.ignoreOfflineAlert === 'boolean' ? body.ignoreOfflineAlert : false,
+      invertCoverBadge:
+        typeof body.invertCoverBadge === 'boolean' ? body.invertCoverBadge : false,
       excludeFromTotals:
         typeof body.excludeFromTotals === 'boolean' ? body.excludeFromTotals : false,
     });
@@ -209,6 +211,13 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: 'Champ ignoreOfflineAlert invalide.' }, { status: 400 });
       }
       updates.ignoreOfflineAlert = body.ignoreOfflineAlert;
+    }
+
+    if (body.invertCoverBadge !== undefined) {
+      if (typeof body.invertCoverBadge !== 'boolean') {
+        return NextResponse.json({ error: 'Champ invertCoverBadge invalide.' }, { status: 400 });
+      }
+      updates.invertCoverBadge = body.invertCoverBadge;
     }
 
     if (body.excludeFromTotals !== undefined) {

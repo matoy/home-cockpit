@@ -481,6 +481,14 @@ export const de: Record<TranslationKey, string> = {
   'covers.movementsShort': '{count} Bew.',
   'covers.lastMoveTitle': 'Letzte Änderung: {date}',
   'covers.batteryShort': 'Batt. {pct}%',
+  'covers.badgeRuleOpen': 'Badge: wenn offen',
+  'covers.badgeRuleClosed': 'Badge: wenn zu',
+  'covers.badgeRuleToggleToClosed':
+    'Wird im gelben Tab-Badge gezählt, wenn offen oder teilweise offen. Klicken, um bei geschlossen/teilweise zu zählen.',
+  'covers.badgeRuleToggleToOpen':
+    'Wird im gelben Tab-Badge gezählt, wenn geschlossen oder teilweise offen. Klicken, um wieder bei offen/teilweise zu zählen.',
+  'covers.countedInTabBadge': 'Wird derzeit im gelben Tab-Badge gezählt',
+  'covers.badgeToggleError': 'Die Zählregel für dieses Gerät konnte nicht aktualisiert werden.',
   'covers.activityTitle': 'Aktivität der Rollläden & Markisen',
   'covers.activitySub': 'Erkannte Bewegungen und offene/teilweise Messwerte',
   'covers.noActivity': 'Noch kein Verlauf für diese Antriebe im Zeitraum.',

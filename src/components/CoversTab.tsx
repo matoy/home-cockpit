@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import {
   Activity,
+  ArrowLeftRight,
   BatteryWarning,
   Blinds,
   CheckCircle2,
@@ -22,6 +23,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import {
+  doesCoverCountInBadge,
   extractCoverSummary,
   type CoverKind,
   type CoverSummary,
@@ -41,6 +43,8 @@ interface CoversTabProps {
   data: DashboardPayload;
   onNavigateTab: (tab: TabId) => void;
   onResetGlobalFilters?: () => void;
+  onDevicePatched?: (device: DeviceRecord) => void;
+  onRefresh?: () => Promise<void> | void;
 }
 
 interface CoverItem {
@@ -90,7 +94,13 @@ function formatCoverEventBadge(
   return ev.stateLabel;
 }
 
-export function CoversTab({ data, onNavigateTab, onResetGlobalFilters }: CoversTabProps) {
+export function CoversTab({
+  data,
+  onNavigateTab,
+  onResetGlobalFilters,
+  onDevicePatched,
+  onRefresh,
+}: CoversTabProps) {
   const { t, locale, intlLocale } = useI18n();
   const kindLabels: Record<CoverKind, string> = {
     shutter: t('covers.kindShutter'),
@@ -106,6 +116,38 @@ export function CoversTab({ data, onNavigateTab, onResetGlobalFilters }: CoversT
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedHistoryDeviceId, setSelectedHistoryDeviceId] = useState<string>('all');
   const [transitionsOnly, setTransitionsOnly] = useState<boolean>(true);
+  const [togglingBadgeId, setTogglingBadgeId] = useState<string | null>(null);
+  const [badgeError, setBadgeError] = useState<string | null>(null);
+
+  async function handleToggleBadgeInvert(device: DeviceRecord) {
+    setTogglingBadgeId(device.id);
+    setBadgeError(null);
+    try {
+      const res = await fetch('/api/devices', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: device.id,
+          invertCoverBadge: !Boolean(device.invertCoverBadge),
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        setBadgeError(body?.error || t('covers.badgeToggleError'));
+        return;
+      }
+      const payload = (await res.json()) as { device?: DeviceRecord };
+      if (payload.device && onDevicePatched) {
+        onDevicePatched(payload.device);
+      } else if (onRefresh) {
+        await onRefresh();
+      }
+    } catch {
+      setBadgeError(t('covers.badgeToggleError'));
+    } finally {
+      setTogglingBadgeId(null);
+    }
+  }
 
   const roomById = useMemo(
     () => new Map(data.rooms.map((r) => [r.id, r])),
@@ -319,6 +361,19 @@ export function CoversTab({ data, onNavigateTab, onResetGlobalFilters }: CoversT
 
   return (
     <div className="space-y-5">
+      {badgeError && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+          <span>{badgeError}</span>
+          <button
+            type="button"
+            onClick={() => setBadgeError(null)}
+            className="text-rose-300 hover:text-white font-medium"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* 3 cartes KPI */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
@@ -473,6 +528,9 @@ export function CoversTab({ data, onNavigateTab, onResetGlobalFilters }: CoversT
                   const barPct = summary.openPct ?? 0;
                   const historyStat = data.covers?.byDevice?.[device.id];
                   const isHistorySelected = effectiveHistoryDeviceId === device.id;
+                  const isInverted = Boolean(device.invertCoverBadge);
+                  const countsInBadge = doesCoverCountInBadge(summary.state, isInverted);
+                  const isTogglingBadge = togglingBadgeId === device.id;
                   const stateToneClass =
                     summary.state === 'open'
                       ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
@@ -496,15 +554,26 @@ export function CoversTab({ data, onNavigateTab, onResetGlobalFilters }: CoversT
                         setSelectedHistoryDeviceId(isHistorySelected ? 'all' : device.id)
                       }
                       title={t('covers.clickFilterHint')}
-                      className={`cursor-pointer rounded-xl border bg-slate-950/70 p-3.5 flex flex-col justify-between gap-3 transition ${
+                      className={`cursor-pointer rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition ${
                         isHistorySelected
-                          ? 'border-amber-500 ring-1 ring-amber-500/40'
-                          : 'border-slate-800 hover:border-slate-700'
+                          ? `border-amber-500 ring-1 ring-amber-500/40 ${
+                              countsInBadge ? 'bg-amber-950/15' : 'bg-slate-950/70'
+                            }`
+                          : countsInBadge
+                            ? 'border-amber-500/45 bg-amber-950/15 hover:border-amber-500/65'
+                            : 'border-slate-800 bg-slate-950/70 hover:border-slate-700'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
+                            {countsInBadge && (
+                              <span
+                                className="h-2 w-2 shrink-0 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.75)]"
+                                title={t('covers.countedInTabBadge')}
+                                aria-label={t('covers.countedInTabBadge')}
+                              />
+                            )}
                             <span className="truncate text-sm font-medium text-white">
                               {displayName}
                             </span>
@@ -613,9 +682,37 @@ export function CoversTab({ data, onNavigateTab, onResetGlobalFilters }: CoversT
                             </span>
                           )}
                         </div>
-                        <span className="text-[10px] text-slate-500">
-                          {formatTimeShort(device.lastSeenAt, intlLocale)}
-                        </span>
+                        <div className="flex items-center gap-2 ml-auto shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleToggleBadgeInvert(device);
+                            }}
+                            disabled={isTogglingBadge}
+                            aria-pressed={isInverted}
+                            title={
+                              isInverted
+                                ? t('covers.badgeRuleToggleToOpen')
+                                : t('covers.badgeRuleToggleToClosed')
+                            }
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-medium transition disabled:opacity-50 ${
+                              isInverted
+                                ? 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                                : 'border-slate-700/80 bg-slate-900 text-slate-300 hover:border-amber-500/40 hover:text-amber-200'
+                            }`}
+                          >
+                            <ArrowLeftRight className="h-3 w-3 shrink-0" />
+                            <span>
+                              {isInverted
+                                ? t('covers.badgeRuleClosed')
+                                : t('covers.badgeRuleOpen')}
+                            </span>
+                          </button>
+                          <span className="text-[10px] text-slate-500">
+                            {formatTimeShort(device.lastSeenAt, intlLocale)}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   );

@@ -481,6 +481,14 @@ export const es: Record<TranslationKey, string> = {
   'covers.movementsShort': '{count} mov.',
   'covers.lastMoveTitle': 'Último cambio: {date}',
   'covers.batteryShort': 'Bat. {pct}%',
+  'covers.badgeRuleOpen': 'Burbuja: si abierto',
+  'covers.badgeRuleClosed': 'Burbuja: si cerrado',
+  'covers.badgeRuleToggleToClosed':
+    'Contado en la burbuja amarilla cuando está abierto o parcial. Haz clic para contar cuando esté cerrado o parcial.',
+  'covers.badgeRuleToggleToOpen':
+    'Contado en la burbuja amarilla cuando está cerrado o parcial. Haz clic para volver a contar cuando esté abierto o parcial.',
+  'covers.countedInTabBadge': 'Contado actualmente en la burbuja amarilla de la pestaña',
+  'covers.badgeToggleError': 'No se pudo actualizar la regla de conteo de este dispositivo.',
   'covers.activityTitle': 'Actividad de persianas y toldos en el periodo',
   'covers.activitySub':
     'Movimientos detectados y lecturas en posición abierta / parcial',

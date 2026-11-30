@@ -479,6 +479,14 @@ export const en: Record<TranslationKey, string> = {
   'covers.movementsShort': '{count} moves',
   'covers.lastMoveTitle': 'Last change: {date}',
   'covers.batteryShort': 'Batt. {pct}%',
+  'covers.badgeRuleOpen': 'Badge: if open',
+  'covers.badgeRuleClosed': 'Badge: if closed',
+  'covers.badgeRuleToggleToClosed':
+    'Counted in the yellow tab badge when open or partial. Click to count when closed or partial.',
+  'covers.badgeRuleToggleToOpen':
+    'Counted in the yellow tab badge when closed or partial. Click to revert to counting when open or partial.',
+  'covers.countedInTabBadge': 'Currently counted in the yellow tab badge',
+  'covers.badgeToggleError': 'Unable to update the badge counting rule for this device.',
   'covers.activityTitle': 'Shutters & blinds activity over period',
   'covers.activitySub': 'Detected movements and open/partial position readings',
   'covers.noActivity': 'No collected history for these covers over this period yet.',

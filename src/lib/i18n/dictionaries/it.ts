@@ -481,6 +481,14 @@ export const it: Record<TranslationKey, string> = {
   'covers.movementsShort': '{count} mov.',
   'covers.lastMoveTitle': 'Ultimo cambio: {date}',
   'covers.batteryShort': 'Batt. {pct}%',
+  'covers.badgeRuleOpen': 'Badge: se aperto',
+  'covers.badgeRuleClosed': 'Badge: se chiuso',
+  'covers.badgeRuleToggleToClosed':
+    'Conteggiato nel badge giallo quando aperto o parziale. Clicca per conteggiare quando chiuso o parziale.',
+  'covers.badgeRuleToggleToOpen':
+    'Conteggiato nel badge giallo quando chiuso o parziale. Clicca per tornare al conteggio quando aperto o parziale.',
+  'covers.countedInTabBadge': 'Attualmente conteggiato nel badge giallo della scheda',
+  'covers.badgeToggleError': 'Impossibile aggiornare la regola di conteggio per questo dispositivo.',
   'covers.activityTitle': 'Attività tapparelle & tende nel periodo',
   'covers.activitySub': 'Movimenti rilevati e letture in posizione aperta / parziale',
   'covers.noActivity': 'Nessuno storico raccolto per questi dispositivi.',

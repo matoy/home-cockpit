@@ -166,6 +166,7 @@ export interface DeviceRecord {
   isOnline: boolean;
   isMonitored: boolean;
   ignoreOfflineAlert?: boolean;
+  invertCoverBadge?: boolean;
   excludeFromTotals: boolean;
   energyMode: EnergyMode;
   dpConfig: DpConfig;

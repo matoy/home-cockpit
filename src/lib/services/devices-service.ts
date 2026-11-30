@@ -34,6 +34,7 @@ export interface CreateManualDeviceInput {
   isOnline?: boolean;
   isMonitored?: boolean;
   ignoreOfflineAlert?: boolean;
+  invertCoverBadge?: boolean;
   excludeFromTotals?: boolean;
 }
 
@@ -160,6 +161,7 @@ export async function createManualDevice(
   const isOnline = input.isOnline ?? true;
   const isMonitored = input.isMonitored ?? true;
   const ignoreOfflineAlert = input.ignoreOfflineAlert ?? false;
+  const invertCoverBadge = input.invertCoverBadge ?? false;
   const excludeFromTotals = input.excludeFromTotals ?? false;
   const id = `manual_${crypto.randomBytes(8).toString('hex')}`;
   const now = new Date();
@@ -183,6 +185,7 @@ export async function createManualDevice(
       isOnline,
       isMonitored,
       ignoreOfflineAlert,
+      invertCoverBadge,
       excludeFromTotals,
       energyMode: 'hybrid',
       dpConfig: {},
@@ -225,6 +228,7 @@ export async function createManualDevice(
       isOnline,
       isMonitored,
       ignoreOfflineAlert,
+      invertCoverBadge,
       excludeFromTotals,
       energyMode: 'hybrid',
       dpConfig: {},
@@ -257,6 +261,7 @@ export async function updateDevice(
     isOnline: boolean;
     isMonitored: boolean;
     ignoreOfflineAlert: boolean;
+    invertCoverBadge: boolean;
     excludeFromTotals: boolean;
     energyMode: EnergyMode;
     dpConfig: DpConfig;
