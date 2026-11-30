@@ -934,3 +934,73 @@ export async function fetchXiaomiInventory(
     devicesResult: { device_info: allRawDevices },
   });
 }
+
+export interface XiaomiDeviceEventLog {
+  did: string;
+  key: string;
+  value: string;
+  timestampMs: number;
+}
+
+export function parseXiaomiEventLogs(raw: unknown, did: string): XiaomiDeviceEventLog[] {
+  const arr = Array.isArray(raw)
+    ? raw
+    : Array.isArray(asRecord(raw)?.list)
+      ? (asRecord(raw)!.list as unknown[])
+      : [];
+  const entries: XiaomiDeviceEventLog[] = [];
+
+  for (const itemRaw of arr) {
+    const item = asRecord(itemRaw);
+    if (!item) continue;
+    const rawTime = Number(item.time ?? item.timestamp);
+    if (!Number.isFinite(rawTime) || rawTime <= 0) continue;
+    const timestampMs = rawTime < 1e12 ? rawTime * 1000 : rawTime;
+    const key = toStr(item.key) ?? toStr(item.type) ?? 'event';
+    let valueStr = '';
+    if (typeof item.value === 'string' || typeof item.value === 'number' || typeof item.value === 'boolean') {
+      valueStr = String(item.value);
+    } else if (item.value !== undefined && item.value !== null) {
+      try {
+        valueStr = JSON.stringify(item.value);
+      } catch {
+        valueStr = String(item.value);
+      }
+    }
+    entries.push({
+      did: toStr(item.did) ?? did,
+      key,
+      value: valueStr,
+      timestampMs,
+    });
+  }
+
+  entries.sort((a, b) => a.timestampMs - b.timestampMs);
+  return entries;
+}
+
+export async function fetchXiaomiDeviceEventLogs(params: {
+  session: XiaomiSession;
+  did: string;
+  timeStartSec: number;
+  timeEndSec: number;
+  limit?: number;
+}): Promise<XiaomiDeviceEventLog[]> {
+  if (!params.did || params.timeEndSec <= params.timeStartSec) return [];
+  try {
+    const res = await callXiaomiCloudEndpoint({
+      session: params.session,
+      uriPath: '/user/get_user_device_data',
+      dataObj: {
+        did: params.did,
+        type: 'event',
+        time_start: Math.floor(params.timeStartSec),
+        time_end: Math.floor(params.timeEndSec),
+        limit: Math.min(50, Math.max(5, params.limit ?? 20)),
+      },
+    });
+    return parseXiaomiEventLogs(res, params.did);
+  } catch {
+    return [];
+  }
+}

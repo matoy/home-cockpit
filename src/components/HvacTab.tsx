@@ -19,6 +19,7 @@ import {
   type DaikinModeTone,
   type DaikinUnitSummary,
 } from '@/lib/vendors/daikin-display';
+import { DeviceEventLogPanel } from './DeviceEventLogPanel';
 import { useI18n } from './I18nProvider';
 import type {
   DashboardPayload,
@@ -72,6 +73,7 @@ export function HvacTab({ data, onNavigateTab, onResetGlobalFilters }: HvacTabPr
   const { t, locale, intlLocale } = useI18n();
   const [hvacFilter, setHvacFilter] = useState<HvacFilter>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedHistoryDeviceId, setSelectedHistoryDeviceId] = useState<string>('all');
 
   const roomById = useMemo(
     () => new Map(data.rooms.map((r) => [r.id, r])),
@@ -472,6 +474,7 @@ export function HvacTab({ data, onNavigateTab, onResetGlobalFilters }: HvacTabPr
                   const displayName = device.customName || device.name;
                   const roomTemp = summary?.roomTempC ?? device.lastTempC;
                   const roomHum = summary?.humidityPct ?? device.lastHumidityPct;
+                  const isHistorySelected = selectedHistoryDeviceId === device.id;
                   const modeBadgeClass = summary
                     ? MODE_BADGE_CLASSES[summary.modeTone]
                     : MODE_BADGE_CLASSES.slate;
@@ -479,7 +482,14 @@ export function HvacTab({ data, onNavigateTab, onResetGlobalFilters }: HvacTabPr
                   return (
                     <div
                       key={device.id}
-                      className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 flex flex-col justify-between gap-3"
+                      onClick={() =>
+                        setSelectedHistoryDeviceId(isHistorySelected ? 'all' : device.id)
+                      }
+                      className={`cursor-pointer rounded-xl border bg-slate-950/70 p-4 flex flex-col justify-between gap-3 transition ${
+                        isHistorySelected
+                          ? 'border-sky-500 ring-1 ring-sky-500/40'
+                          : 'border-slate-800 hover:border-slate-700'
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -631,6 +641,20 @@ export function HvacTab({ data, onNavigateTab, onResetGlobalFilters }: HvacTabPr
           ))}
         </div>
       )}
+
+      <DeviceEventLogPanel
+        title={t('events.hvacTitle')}
+        subtitle={t('events.hvacSub')}
+        events={data.deviceEvents?.hvac ?? []}
+        devices={scopedHvac.map(({ device }) => ({
+          id: device.id,
+          name: device.customName || device.name,
+        }))}
+        selectedDeviceId={selectedHistoryDeviceId}
+        onSelectDeviceId={setSelectedHistoryDeviceId}
+        exportFilename={`home-cockpit-hvac-events-${data.range}.csv`}
+        accent="sky"
+      />
     </div>
   );
 }

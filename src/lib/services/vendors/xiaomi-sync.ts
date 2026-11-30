@@ -3,6 +3,13 @@ import { getDb, type AppDatabase } from '@/db';
 import { devices, deviceVendorLinks, metricReadings, vendorConnections } from '@/db/schema';
 import { getDemoState } from '@/lib/demo-store';
 import {
+  buildEventDedupKey,
+  diffDeviceStateEvents,
+  persistDeviceEventsInDb,
+  resolveDeviceEventDomains,
+  type NewDeviceEventInput,
+} from '@/lib/device-events';
+import {
   ensureMissingRoomsInDb,
   ensureSchemaInitialized,
   seedDefaultDataIfEmpty,
@@ -25,6 +32,7 @@ import { decryptSecret, encryptSecret } from '@/lib/vendors/crypto-store';
 import { mergeDeviceSystems } from '@/lib/vendors/deduplication';
 import { isValidVendorId, normalizeSystems } from '@/lib/vendors/registry';
 import {
+  fetchXiaomiDeviceEventLogs,
   fetchXiaomiInventory,
   getXiaomiConfig,
   makeXiaomiDeviceId,
@@ -348,12 +356,64 @@ export async function collectXiaomiReadingsInDb(
   const deviceById = new Map(xiaomiDevices.map((d) => [d.id, d]));
 
   const readingsToInsert: Array<typeof metricReadings.$inferInsert> = [];
+  const eventsToInsert: NewDeviceEventInput[] = [];
+  const eventLogTargets: Array<{ dev: typeof xiaomiDevices[number]; externalId: string; isContact: boolean }> = [];
   let updatedCount = 0;
 
   for (const mi of inventory.devices) {
     const devId = deviceIdByExternalId.get(mi.externalId) ?? makeXiaomiDeviceId(mi.externalId);
     const dev = deviceById.get(devId);
     if (!dev || !dev.isMonitored) continue;
+
+    eventsToInsert.push(
+      ...diffDeviceStateEvents({
+        previous: {
+          name: dev.name,
+          primaryVendor: 'xiaomi',
+          category: dev.category,
+          tuyaCategory: dev.tuyaCategory,
+          isOnline: dev.isOnline,
+          lastBatteryPct: dev.lastBatteryPct,
+          lastContactOpen: dev.lastContactOpen,
+          lastRawStatus: dev.lastRawStatus,
+          dpConfig: dev.dpConfig ?? {},
+        },
+        current: {
+          name: mi.name,
+          primaryVendor: 'xiaomi',
+          category: mi.category,
+          tuyaCategory: mi.deviceType,
+          isOnline: mi.isOnline,
+          lastBatteryPct: mi.batteryPct ?? dev.lastBatteryPct,
+          lastContactOpen: mi.contactOpen ?? dev.lastContactOpen,
+          lastRawStatus: mi.rawTraits,
+          dpConfig: dev.dpConfig ?? {},
+        },
+        deviceId: dev.id,
+        roomId: dev.roomId,
+        vendor: 'xiaomi',
+        occurredAt: now,
+      })
+    );
+
+    const domains = resolveDeviceEventDomains({
+      name: mi.name,
+      primaryVendor: 'xiaomi',
+      category: mi.category,
+      tuyaCategory: mi.deviceType,
+      isOnline: mi.isOnline,
+      lastBatteryPct: mi.batteryPct,
+      lastContactOpen: mi.contactOpen,
+      lastRawStatus: mi.rawTraits,
+      dpConfig: dev.dpConfig ?? {},
+    });
+    if (domains.includes('security') || domains.includes('contact')) {
+      eventLogTargets.push({
+        dev,
+        externalId: mi.externalId,
+        isContact: domains.includes('contact') && !domains.includes('security'),
+      });
+    }
 
     const hasPower = mi.powerW !== null || (mi.addEleKwh !== undefined && mi.addEleKwh !== null);
     const hasClimate = mi.tempC !== null || mi.humidityPct !== null;
@@ -409,6 +469,53 @@ export async function collectXiaomiReadingsInDb(
   if (readingsToInsert.length > 0) {
     await db.insert(metricReadings).values(readingsToInsert);
   }
+
+  // Historique Cloud Xiaomi Mi Home (/user/get_user_device_data, max 8 capteurs par collecte)
+  const endSec = Math.floor(now.getTime() / 1000);
+  const startSec = endSec - 12 * 3600;
+  for (const target of eventLogTargets.slice(0, 8)) {
+    const logs = await fetchXiaomiDeviceEventLogs({
+      session,
+      did: target.externalId,
+      timeStartSec: startSec,
+      timeEndSec: endSec,
+      limit: 20,
+    });
+    for (const entry of logs) {
+      const domain = target.isContact ? 'contact' : 'security';
+      const lower = `${entry.key} ${entry.value}`.toLowerCase();
+      const severity =
+        /(alarm|leak|smoke|gas|fire|tamper)/i.test(lower)
+          ? 'critical'
+          : /(open|battery|low|fault)/i.test(lower)
+            ? 'warning'
+            : 'info';
+      eventsToInsert.push({
+        deviceId: target.dev.id,
+        roomId: target.dev.roomId,
+        vendor: 'xiaomi',
+        domain,
+        eventType: `xiaomi_${entry.key}`,
+        severity,
+        source: 'cloud_log',
+        origin: 'Xiaomi Mi Cloud',
+        summary: `${entry.key}${entry.value ? ` : ${entry.value}` : ''}`,
+        prevValue: null,
+        newValue: entry.value || null,
+        metadata: { key: entry.key, did: entry.did },
+        dedupKey: buildEventDedupKey(
+          target.dev.id,
+          `xiaomi_${entry.key}`,
+          entry.timestampMs,
+          5,
+          entry.value
+        ),
+        occurredAt: new Date(entry.timestampMs),
+      });
+    }
+  }
+
+  await persistDeviceEventsInDb(db, eventsToInsert).catch(() => 0);
 
   return {
     devicesCount: xiaomiDevices.length,

@@ -199,4 +199,30 @@ describe('backup-service Gzip export, preview, and restore', () => {
     const restoredDev = getDemoState().devices.find((d) => d.id === coverDev.id);
     expect(restoredDev?.invertCoverBadge).toBe(true);
   });
+
+  it('preserves deviceEvents across Gzip backup export and replace/merge restore', async () => {
+    const initialCount = getDemoState().deviceEvents.length;
+    expect(initialCount).toBeGreaterThan(0);
+
+    const exported = await exportBackupArchive({ metricsRange: '30d' });
+    expect(exported.stats.deviceEvents).toBe(initialCount);
+    expect(exported.archive.data.deviceEvents?.length).toBe(initialCount);
+
+    // Clear deviceEvents and restore via replace
+    getDemoState().deviceEvents = [];
+    const replaceRes = await importBackupArchive(exported.buffer, {
+      mode: 'replace',
+      importMetrics: true,
+    });
+    expect(replaceRes.imported.deviceEvents).toBe(initialCount);
+    expect(getDemoState().deviceEvents.length).toBe(initialCount);
+
+    // Merge on identical archive deduplicates via dedupKey
+    const mergeRes = await importBackupArchive(exported.buffer, {
+      mode: 'merge',
+      importMetrics: true,
+    });
+    expect(mergeRes.imported.deviceEvents).toBe(0);
+    expect(getDemoState().deviceEvents.length).toBe(initialCount);
+  });
 });

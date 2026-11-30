@@ -777,6 +777,118 @@ export async function fetchSomfyInventoryWithSession(
   };
 }
 
+export interface SomfyExecutionEvent {
+  executionId: string;
+  deviceURL: string;
+  commandName: string;
+  parameters: unknown[];
+  label: string;
+  owner: string | null;
+  executionType: string | null;
+  state: string;
+  timestampMs: number;
+}
+
+export function parseSomfyHistoryExecutions(raw: unknown): SomfyExecutionEvent[] {
+  if (!Array.isArray(raw)) return [];
+  const results: SomfyExecutionEvent[] = [];
+
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const execId = typeof rec.id === 'string' ? rec.id : '';
+    const rawTime = Number(rec.eventTime ?? rec.timestamp ?? rec.startTime);
+    if (!Number.isFinite(rawTime) || rawTime <= 0) continue;
+    const timestampMs = rawTime < 1e12 ? rawTime * 1000 : rawTime;
+
+    const owner = typeof rec.owner === 'string' && rec.owner.trim() ? rec.owner.trim() : null;
+    const executionType =
+      typeof rec.executionType === 'string' && rec.executionType.trim()
+        ? rec.executionType.trim()
+        : null;
+    const execState = typeof rec.state === 'string' ? rec.state : 'COMPLETED';
+    const actionGroup =
+      rec.actionGroup && typeof rec.actionGroup === 'object'
+        ? (rec.actionGroup as Record<string, unknown>)
+        : null;
+    const label =
+      (typeof actionGroup?.label === 'string' && actionGroup.label.trim()) ||
+      (typeof rec.description === 'string' && rec.description.trim()) ||
+      'Somfy Overkiz';
+
+    const actions = Array.isArray(actionGroup?.actions) ? actionGroup.actions : [];
+    for (const actRaw of actions) {
+      if (!actRaw || typeof actRaw !== 'object') continue;
+      const act = actRaw as Record<string, unknown>;
+      const deviceURL = typeof act.deviceURL === 'string' ? act.deviceURL.trim() : '';
+      if (!deviceURL) continue;
+      const cmds = Array.isArray(act.commands) ? act.commands : [];
+      for (const cmdRaw of cmds) {
+        if (!cmdRaw || typeof cmdRaw !== 'object') continue;
+        const cmd = cmdRaw as Record<string, unknown>;
+        const commandName = typeof cmd.name === 'string' ? cmd.name.trim() : '';
+        if (!commandName) continue;
+        results.push({
+          executionId: execId || `${timestampMs}_${deviceURL}_${commandName}`,
+          deviceURL,
+          commandName,
+          parameters: Array.isArray(cmd.parameters) ? cmd.parameters : [],
+          label,
+          owner,
+          executionType,
+          state: execState,
+          timestampMs,
+        });
+      }
+    }
+
+    const directCommands = Array.isArray(rec.commands) ? rec.commands : [];
+    for (const cmdRaw of directCommands) {
+      if (!cmdRaw || typeof cmdRaw !== 'object') continue;
+      const cmd = cmdRaw as Record<string, unknown>;
+      const deviceURL = typeof cmd.deviceURL === 'string' ? cmd.deviceURL.trim() : '';
+      const commandName = typeof cmd.name === 'string' ? cmd.name.trim() : '';
+      if (!deviceURL || !commandName) continue;
+      results.push({
+        executionId: execId || `${timestampMs}_${deviceURL}_${commandName}`,
+        deviceURL,
+        commandName,
+        parameters: Array.isArray(cmd.parameters) ? cmd.parameters : [],
+        label,
+        owner,
+        executionType,
+        state: execState,
+        timestampMs,
+      });
+    }
+  }
+
+  results.sort((a, b) => a.timestampMs - b.timestampMs);
+  return results;
+}
+
+export async function fetchSomfyHistoryExecutions(
+  baseUrl: string,
+  sessionCookie: string
+): Promise<SomfyExecutionEvent[]> {
+  if (!baseUrl || !sessionCookie) return [];
+  try {
+    const res = await fetchWithTimeout(`${baseUrl}/history/executions`, {
+      method: 'GET',
+      headers: {
+        Cookie: sessionCookie,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) return [];
+    const json = await res.json().catch(() => null);
+    return parseSomfyHistoryExecutions(json);
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchSomfyInventory(): Promise<VendorInventoryResult> {
   const res = await fetchSomfyInventoryWithSession(null);
   return res.inventory;

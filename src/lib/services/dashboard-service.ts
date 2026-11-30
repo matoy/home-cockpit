@@ -3,6 +3,7 @@ import { getDb } from '@/db';
 import {
   automations,
   collectionLogs,
+  deviceEvents,
   devices,
   deviceVendorLinks,
   meterReadings,
@@ -22,6 +23,7 @@ import {
   getEnvStatus,
   mapDbAutomation,
   mapDbDevice,
+  mapDbDeviceEvent,
   mapDbLog,
   mapDbMeterReading,
   mapDbReading,
@@ -206,6 +208,7 @@ export async function getDashboardData(
       subscribedPowerKva: state.consoApiConfig?.subscribedKva ?? null,
       tariffs: state.tariffs,
       automations: state.automations,
+      deviceEvents: state.deviceEvents,
       logs: state.logs,
     });
   }
@@ -243,6 +246,7 @@ export async function getDashboardData(
     meterRows,
     tariffRows,
     automationRows,
+    deviceEventRows,
     logRows,
   ] = await Promise.all([
     db.select().from(rooms).orderBy(asc(rooms.id)),
@@ -264,6 +268,20 @@ export async function getDashboardData(
       .orderBy(asc(meterReadings.recordedAt)),
     db.select().from(tariffPeriods).orderBy(asc(tariffPeriods.startDate)),
     db.select().from(automations).orderBy(asc(automations.name)),
+    db
+      .select()
+      .from(deviceEvents)
+      .where(
+        range === 'custom'
+          ? and(
+              gte(deviceEvents.occurredAt, new Date(startMs)),
+              lte(deviceEvents.occurredAt, endDate)
+            )
+          : gte(deviceEvents.occurredAt, new Date(startMs))
+      )
+      .orderBy(desc(deviceEvents.occurredAt))
+      .limit(1000)
+      .catch(() => []),
     db.select().from(collectionLogs).orderBy(desc(collectionLogs.executedAt)).limit(20),
   ]);
 
@@ -360,6 +378,7 @@ export async function getDashboardData(
     subscribedPowerKva: consoCfg.config.subscribedKva,
     tariffs: normalizeTariffTimeline(tariffRows.map(mapDbTariff)),
     automations: automationRows.map(mapDbAutomation),
+    deviceEvents: deviceEventRows.map(mapDbDeviceEvent),
     logs: logRows.map(mapDbLog),
     now,
   });

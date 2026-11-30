@@ -622,7 +622,48 @@ export interface DashboardPayload {
   covers: CoversPayload;
   automations: AutomationsPayload;
   meter?: LinkyMeterSummary;
+  deviceEvents?: Record<DeviceEventDomain, EnrichedDeviceEventItem[]>;
   logs: CollectionLogRecord[];
+}
+
+export type DeviceEventDomain = 'contact' | 'cover' | 'hvac' | 'security';
+export type DeviceEventSeverity = 'info' | 'warning' | 'critical';
+export type DeviceEventSource = 'cloud_log' | 'cloud_execution' | 'state_diff';
+
+export interface DeviceEventRecord {
+  id: number;
+  deviceId: string;
+  roomId: number | null;
+  vendor: VendorId;
+  domain: DeviceEventDomain;
+  eventType: string;
+  severity: DeviceEventSeverity;
+  source: DeviceEventSource;
+  origin: string | null;
+  summary: string;
+  prevValue: string | null;
+  newValue: string | null;
+  metadata?: Record<string, unknown> | null;
+  dedupKey: string;
+  occurredAt: string;
+}
+
+export interface EnrichedDeviceEventItem {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  roomName: string;
+  roomColor: string;
+  vendor: VendorId;
+  domain: DeviceEventDomain;
+  eventType: string;
+  severity: DeviceEventSeverity;
+  source: DeviceEventSource;
+  origin: string | null;
+  summary: string;
+  prevValue: string | null;
+  newValue: string | null;
+  occurredAt: string;
 }
 
 export type BackupMetricsRange = 'none' | '30d' | '90d' | '365d' | 'all';
@@ -638,6 +679,7 @@ export interface BackupStats {
   vendorConnections: number;
   encryptedSessionsCount: number;
   metricReadings: number;
+  deviceEvents?: number;
   collectionLogs: number;
   metricsDateMin: string | null;
   metricsDateMax: string | null;
@@ -679,6 +721,7 @@ export interface BackupImportResult {
     automations: number;
     vendorConnections: number;
     metricReadings: number;
+    deviceEvents?: number;
     collectionLogs: number;
   };
   skippedMetricsDuplicates: number;

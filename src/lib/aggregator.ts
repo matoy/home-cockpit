@@ -30,9 +30,12 @@ import type {
   CoverHistoryState,
   CoversPayload,
   DashboardPayload,
+  DeviceEventDomain,
+  DeviceEventRecord,
   DeviceRecord,
   EnergyBreakdownItem,
   EnrichedAutomation,
+  EnrichedDeviceEventItem,
   EnvStatus,
   LinkyMeterSummary,
   MeterReadingRecord,
@@ -597,6 +600,7 @@ export function buildDashboardPayload(params: {
   subscribedPowerKva?: number | null;
   tariffs: TariffPeriodRecord[];
   automations?: AutomationRecord[];
+  deviceEvents?: DeviceEventRecord[];
   logs: CollectionLogRecord[];
   now?: Date;
 }): DashboardPayload {
@@ -615,6 +619,7 @@ export function buildDashboardPayload(params: {
     subscribedPowerKva = null,
     tariffs,
     automations = [],
+    deviceEvents = [],
     logs,
     now = new Date(),
   } = params;
@@ -2041,6 +2046,118 @@ export function buildDashboardPayload(params: {
     selectedSystem
   );
 
+  // Consolidation des journaux d'événements par domaine (contact, cover, hvac, security)
+  const deviceEventsByDomain: Record<DeviceEventDomain, EnrichedDeviceEventItem[]> = {
+    contact: [],
+    cover: [],
+    hvac: [],
+    security: [],
+  };
+
+  for (const ev of deviceEvents) {
+    if (!filteredDeviceIds.has(ev.deviceId)) continue;
+    const ts = new Date(ev.occurredAt).getTime();
+    if (Number.isNaN(ts) || ts < startMs || ts > endMs) continue;
+    const dev = deviceMap.get(ev.deviceId);
+    const room =
+      ev.roomId !== null
+        ? roomMap.get(ev.roomId)
+        : dev?.roomId !== null && dev?.roomId !== undefined
+          ? roomMap.get(dev.roomId)
+          : undefined;
+    deviceEventsByDomain[ev.domain].push({
+      id: `de-${ev.id}`,
+      deviceId: ev.deviceId,
+      deviceName: dev ? dev.customName || dev.name : ev.deviceId,
+      roomName: room?.name ?? 'Non assignée',
+      roomColor: room?.color ?? '#64748b',
+      vendor: ev.vendor,
+      domain: ev.domain,
+      eventType: ev.eventType,
+      severity: ev.severity,
+      source: ev.source,
+      origin: ev.origin,
+      summary: ev.summary,
+      prevValue: ev.prevValue,
+      newValue: ev.newValue,
+      occurredAt: ev.occurredAt,
+    });
+  }
+
+  const hasNearbyDomainEvent = (
+    list: EnrichedDeviceEventItem[],
+    deviceId: string,
+    occurredMs: number
+  ): boolean =>
+    list.some(
+      (item) =>
+        item.deviceId === deviceId &&
+        Math.abs(new Date(item.occurredAt).getTime() - occurredMs) <= 15_000
+    );
+
+  // Fusionne sans doublon les transitions historiques issues de metric_readings pour Ouvertures
+  for (const ce of contactEvents) {
+    if (!ce.isTransition) continue;
+    const ms = new Date(ce.recordedAt).getTime();
+    if (Number.isNaN(ms) || hasNearbyDomainEvent(deviceEventsByDomain.contact, ce.deviceId, ms)) {
+      continue;
+    }
+    const dev = deviceMap.get(ce.deviceId);
+    deviceEventsByDomain.contact.push({
+      id: `legacy-ct-${ce.id}`,
+      deviceId: ce.deviceId,
+      deviceName: ce.deviceName,
+      roomName: ce.roomName,
+      roomColor: ce.roomColor,
+      vendor: dev?.primaryVendor ?? 'tuya',
+      domain: 'contact',
+      eventType: ce.isOpen ? 'contact_open' : 'contact_closed',
+      severity: ce.isOpen ? 'warning' : 'info',
+      source: 'state_diff',
+      origin: 'Relevé périodique',
+      summary: ce.isOpen ? 'Ouverture détectée' : 'Fermeture détectée',
+      prevValue:
+        ce.prevIsOpen === null ? null : ce.prevIsOpen ? 'Ouvert' : 'Fermé',
+      newValue: ce.isOpen ? 'Ouvert' : 'Fermé',
+      occurredAt: ce.recordedAt,
+    });
+  }
+
+  // Fusionne sans doublon les transitions historiques issues de metric_readings pour Volets & Stores
+  for (const cv of coverEvents) {
+    if (!cv.isTransition) continue;
+    const ms = new Date(cv.recordedAt).getTime();
+    if (Number.isNaN(ms) || hasNearbyDomainEvent(deviceEventsByDomain.cover, cv.deviceId, ms)) {
+      continue;
+    }
+    const dev = deviceMap.get(cv.deviceId);
+    deviceEventsByDomain.cover.push({
+      id: `legacy-cv-${cv.id}`,
+      deviceId: cv.deviceId,
+      deviceName: cv.deviceName,
+      roomName: cv.roomName,
+      roomColor: cv.roomColor,
+      vendor: dev?.primaryVendor ?? 'somfy',
+      domain: 'cover',
+      eventType: 'cover_position',
+      severity: 'info',
+      source: 'state_diff',
+      origin: 'Relevé périodique',
+      summary: `Position : ${cv.stateLabel}`,
+      prevValue:
+        cv.prevState !== null
+          ? formatCoverStateLabel(cv.prevState, cv.prevOpenPct)
+          : null,
+      newValue: cv.stateLabel,
+      occurredAt: cv.recordedAt,
+    });
+  }
+
+  for (const domainKey of ['contact', 'cover', 'hvac', 'security'] as const) {
+    deviceEventsByDomain[domainKey].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+    deviceEventsByDomain[domainKey] = deviceEventsByDomain[domainKey].slice(0, 400);
+  }
+
   return {
     env,
     range,
@@ -2106,6 +2223,7 @@ export function buildDashboardPayload(params: {
     covers,
     automations: automationsPayload,
     ...(meterSummary ? { meter: meterSummary } : {}),
+    deviceEvents: deviceEventsByDomain,
     logs: logs.slice(0, 20),
   };
 }

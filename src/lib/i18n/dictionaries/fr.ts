@@ -1317,6 +1317,26 @@ export const fr = {
   'guide.chkCronLabel': 'Secret cron-job.org (SCHEDULE_SECRET)',
   'guide.chkCronActive': 'Route /api/schedule/collect protégée par Bearer token',
   'guide.chkCronMissing': 'Ajoutez SCHEDULE_SECRET pour sécuriser la collecte',
+
+  // Journal unifié d'événements (DeviceEventLogPanel + 4 onglets)
+  'events.allDevices': 'Tous les équipements',
+  'events.sourceAll': 'Toutes sources',
+  'events.sourceCloudOnly': 'Logs Cloud natifs',
+  'events.sourceDiffOnly': 'Diffs collecte',
+  'events.severityAll': 'Tous',
+  'events.severityCritical': 'Critique',
+  'events.severityWarning': 'Alerte',
+  'events.severityInfo': 'Info',
+  'events.badgeCloud': 'Log Cloud',
+  'events.badgeDiff': 'Diff collecte',
+  'events.exportCsv': 'Export CSV',
+  'events.empty': 'Aucun événement enregistré sur la période et les filtres sélectionnés.',
+  'events.hvacTitle': 'Journal des événements Clim & PAC',
+  'events.hvacSub': 'Historique des changements ON/OFF, mode, consigne, ventilation et défauts Daikin',
+  'events.securityTitle': 'Journal des événements Sécurité & Détecteurs',
+  'events.securitySub': 'Alertes fumée/CO/fuite, tests, mises en sourdine, batteries faibles et logs Cloud X-Sense / Xiaomi',
+  'events.contactsTitle': 'Journal des ouvertures & événements',
+  'events.coversTitle': 'Journal volets & commandes Cloud',
 } as const;
 
 export type TranslationKey = keyof typeof fr;

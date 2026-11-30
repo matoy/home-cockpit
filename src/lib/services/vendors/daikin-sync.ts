@@ -2,6 +2,11 @@ import { eq } from 'drizzle-orm';
 import { getDb, type AppDatabase } from '@/db';
 import { devices, deviceVendorLinks, metricReadings, vendorConnections } from '@/db/schema';
 import { getDemoState } from '@/lib/demo-store';
+import {
+  diffDeviceStateEvents,
+  persistDeviceEventsInDb,
+  type NewDeviceEventInput,
+} from '@/lib/device-events';
 import { ensureSchemaInitialized, seedDefaultDataIfEmpty } from '@/lib/services/shared';
 import type {
   VendorCollectionResult,
@@ -379,12 +384,44 @@ export async function collectDaikinReadingsInDb(
   const deviceById = new Map(daikinDevices.map((d) => [d.id, d]));
 
   const readingsToInsert: Array<typeof metricReadings.$inferInsert> = [];
+  const eventsToInsert: NewDeviceEventInput[] = [];
   let updatedCount = 0;
 
   for (const dk of inventory.devices) {
     const devId = deviceIdByExternalId.get(dk.externalId) ?? makeDaikinDeviceId(dk.externalId);
     const dev = deviceById.get(devId);
     if (!dev || !dev.isMonitored) continue;
+
+    eventsToInsert.push(
+      ...diffDeviceStateEvents({
+        previous: {
+          name: dev.name,
+          primaryVendor: 'daikin',
+          category: dev.category,
+          tuyaCategory: dev.tuyaCategory,
+          isOnline: dev.isOnline,
+          lastBatteryPct: dev.lastBatteryPct,
+          lastContactOpen: dev.lastContactOpen,
+          lastRawStatus: dev.lastRawStatus,
+          dpConfig: dev.dpConfig ?? {},
+        },
+        current: {
+          name: dk.name,
+          primaryVendor: 'daikin',
+          category: dk.category,
+          tuyaCategory: dk.deviceType,
+          isOnline: dk.isOnline,
+          lastBatteryPct: dk.batteryPct ?? dev.lastBatteryPct,
+          lastContactOpen: null,
+          lastRawStatus: dk.rawTraits,
+          dpConfig: dev.dpConfig ?? {},
+        },
+        deviceId: dev.id,
+        roomId: dev.roomId,
+        vendor: 'daikin',
+        occurredAt: now,
+      })
+    );
 
     const hasEnergy = dk.addEleKwh !== undefined && dk.addEleKwh !== null;
     const hasClimate = dk.tempC !== null || dk.humidityPct !== null;
@@ -434,6 +471,8 @@ export async function collectDaikinReadingsInDb(
   if (readingsToInsert.length > 0) {
     await db.insert(metricReadings).values(readingsToInsert);
   }
+
+  await persistDeviceEventsInDb(db, eventsToInsert).catch(() => 0);
 
   return {
     devicesCount: daikinDevices.length,

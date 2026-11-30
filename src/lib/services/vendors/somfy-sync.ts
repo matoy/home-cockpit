@@ -4,6 +4,12 @@ import { devices, deviceVendorLinks, metricReadings, vendorConnections } from '@
 import { extractCoverSummary, isSomfyCoverUiClass } from '@/lib/covers-utils';
 import { getDemoState } from '@/lib/demo-store';
 import {
+  buildEventDedupKey,
+  diffDeviceStateEvents,
+  persistDeviceEventsInDb,
+  type NewDeviceEventInput,
+} from '@/lib/device-events';
+import {
   ensureMissingRoomsInDb,
   ensureMissingRoomsInDemo,
   seedDefaultDataIfEmpty,
@@ -24,6 +30,7 @@ import { decryptSecret, encryptSecret } from '@/lib/vendors/crypto-store';
 import { mergeDeviceSystems } from '@/lib/vendors/deduplication';
 import { isValidVendorId, normalizeSystems } from '@/lib/vendors/registry';
 import {
+  fetchSomfyHistoryExecutions,
   fetchSomfyInventoryWithSession,
   getSomfyConfig,
   makeSomfyDeviceId,
@@ -418,12 +425,44 @@ export async function collectSomfyReadingsInDb(
   const deviceById = new Map(somfyDevices.map((d) => [d.id, d]));
 
   const readingsToInsert: Array<typeof metricReadings.$inferInsert> = [];
+  const eventsToInsert: NewDeviceEventInput[] = [];
   let updatedCount = 0;
 
   for (const sf of res.inventory.devices) {
     const devId = deviceIdByExternalId.get(sf.externalId) ?? makeSomfyDeviceId(sf.externalId);
     const dev = deviceById.get(devId);
     if (!dev || !dev.isMonitored) continue;
+
+    eventsToInsert.push(
+      ...diffDeviceStateEvents({
+        previous: {
+          name: dev.name,
+          primaryVendor: 'somfy',
+          category: dev.category,
+          tuyaCategory: dev.tuyaCategory,
+          isOnline: dev.isOnline,
+          lastBatteryPct: dev.lastBatteryPct,
+          lastContactOpen: dev.lastContactOpen,
+          lastRawStatus: dev.lastRawStatus,
+          dpConfig: dev.dpConfig ?? {},
+        },
+        current: {
+          name: sf.name,
+          primaryVendor: 'somfy',
+          category: sf.category,
+          tuyaCategory: sf.deviceType,
+          isOnline: sf.isOnline,
+          lastBatteryPct: sf.batteryPct ?? dev.lastBatteryPct,
+          lastContactOpen: sf.contactOpen ?? dev.lastContactOpen,
+          lastRawStatus: sf.rawTraits,
+          dpConfig: dev.dpConfig ?? {},
+        },
+        deviceId: dev.id,
+        roomId: dev.roomId,
+        vendor: 'somfy',
+        occurredAt: now,
+      })
+    );
 
     await db
       .update(devices)
@@ -474,6 +513,58 @@ export async function collectSomfyReadingsInDb(
   if (readingsToInsert.length > 0) {
     await db.insert(metricReadings).values(readingsToInsert);
   }
+
+  // Historique natif Somfy Overkiz (GET /history/executions, y compris RTS & scénarios)
+  const somfyExecs = await fetchSomfyHistoryExecutions(res.baseUrl, res.sessionCookie);
+  if (somfyExecs.length > 0) {
+    const sinceMs = now.getTime() - 24 * 3_600_000;
+    const sfByExtId = new Map(res.inventory.devices.map((sf) => [sf.externalId, sf]));
+    for (const exec of somfyExecs) {
+      if (exec.timestampMs < sinceMs || exec.timestampMs > now.getTime() + 60_000) continue;
+      const devId =
+        deviceIdByExternalId.get(exec.deviceURL) ?? makeSomfyDeviceId(exec.deviceURL);
+      const dev = deviceById.get(devId);
+      if (!dev || !dev.isMonitored) continue;
+
+      const sfMatch = sfByExtId.get(exec.deviceURL);
+      const isContact = dev.category === 'contact' || sfMatch?.category === 'contact';
+      const domain = isContact ? 'contact' : 'cover';
+      const paramStr = exec.parameters.length > 0 ? ` (${exec.parameters.join(', ')})` : '';
+      const originLabel = exec.owner
+        ? `Somfy · ${exec.owner}`
+        : `Somfy · ${exec.label}`;
+
+      eventsToInsert.push({
+        deviceId: dev.id,
+        roomId: dev.roomId,
+        vendor: 'somfy',
+        domain,
+        eventType: 'cover_command',
+        severity: exec.state === 'FAILED' ? 'warning' : 'info',
+        source: 'cloud_execution',
+        origin: originLabel,
+        summary: `Commande ${exec.commandName}${paramStr}`,
+        prevValue: null,
+        newValue: exec.label !== 'Somfy Overkiz' ? exec.label : exec.commandName,
+        metadata: {
+          executionId: exec.executionId,
+          commandName: exec.commandName,
+          state: exec.state,
+          executionType: exec.executionType,
+        },
+        dedupKey: buildEventDedupKey(
+          dev.id,
+          `${domain}_cmd`,
+          exec.timestampMs,
+          5,
+          exec.executionId
+        ),
+        occurredAt: new Date(exec.timestampMs),
+      });
+    }
+  }
+
+  await persistDeviceEventsInDb(db, eventsToInsert).catch(() => 0);
 
   return {
     devicesCount: somfyDevices.length,

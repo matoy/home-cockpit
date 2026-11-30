@@ -840,6 +840,7 @@ export async function fetchXSenseInventoryWithSession(
   cachedSession?: XSenseSession | null
 ): Promise<{
   inventory: VendorInventoryResult;
+  houseIds: string[];
   session: XSenseSession;
   sessionRenewed: boolean;
 }> {
@@ -1108,7 +1109,103 @@ export async function fetchXSenseInventoryWithSession(
       roomNames,
       devices,
     },
+    houseIds: enrichedHouses
+      .map((h) => toStr(asRecord(h)?.houseId ?? asRecord(h)?.id))
+      .filter((id): id is string => Boolean(id)),
     session,
     sessionRenewed,
   };
+}
+
+export interface XSenseHistoryEvent {
+  deviceSn: string | null;
+  deviceName: string | null;
+  eventType: string;
+  title: string;
+  detail: string;
+  severity: 'info' | 'warning' | 'critical';
+  timestampMs: number;
+}
+
+export function parseXSenseEventHistory(raw: unknown): XSenseHistoryEvent[] {
+  const root = asRecord(raw);
+  const arr = Array.isArray(raw)
+    ? raw
+    : Array.isArray(root?.list)
+      ? root.list
+      : Array.isArray(root?.records)
+        ? root.records
+        : Array.isArray(root?.messages)
+          ? root.messages
+          : [];
+  const results: XSenseHistoryEvent[] = [];
+
+  for (const itemRaw of arr) {
+    const item = asRecord(itemRaw);
+    if (!item) continue;
+
+    const rawTime = Number(
+      item.createTime ?? item.eventTime ?? item.timestamp ?? item.alarmTime ?? item.time
+    );
+    if (!Number.isFinite(rawTime) || rawTime <= 0) continue;
+    const timestampMs = rawTime < 1e12 ? rawTime * 1000 : rawTime;
+
+    const deviceSn = toStr(item.deviceSn ?? item.sn ?? item.stationSn ?? item.devSn);
+    const deviceName = toStr(item.deviceName ?? item.name);
+    const rawType = toStr(item.msgType ?? item.eventType ?? item.type ?? item.alarmType) ?? 'event';
+    const title =
+      toStr(item.title ?? item.msgTitle ?? item.content ?? item.message) ??
+      `Événement X-Sense (${rawType})`;
+    const detail = toStr(item.content ?? item.desc ?? item.detail ?? item.message) ?? '';
+
+    const combined = `${rawType} ${title} ${detail}`.toLowerCase();
+    let severity: 'info' | 'warning' | 'critical' = 'info';
+    if (/(smoke|fum[eé]e|co |monoxyde|leak|fuite|alarm|siren|fire)/i.test(combined)) {
+      severity = /test|normal|cancel|clear|mute/i.test(combined) ? 'info' : 'critical';
+    } else if (/(fault|offline|hors ligne|battery|batterie|mute|silence|warn)/i.test(combined)) {
+      severity = 'warning';
+    }
+
+    results.push({
+      deviceSn,
+      deviceName,
+      eventType: rawType,
+      title,
+      detail,
+      severity,
+      timestampMs,
+    });
+  }
+
+  results.sort((a, b) => a.timestampMs - b.timestampMs);
+  return results;
+}
+
+export async function fetchXSenseEventHistory(params: {
+  session: XSenseSession;
+  houseId?: string;
+  pageSize?: number;
+}): Promise<XSenseHistoryEvent[]> {
+  const cfg = getXSenseConfig();
+  if (!cfg.configured || !params.session.accessToken) return [];
+  const secret = params.session.clientSecret ?? DEFAULT_CLIENT_SECRET;
+
+  try {
+    const payload: Record<string, unknown> = {
+      pageNo: 1,
+      pageSize: Math.min(50, Math.max(10, params.pageSize ?? 30)),
+      utctimestamp: '0',
+      ...(params.houseId ? { houseId: params.houseId } : {}),
+    };
+    const data = await callXSenseApi({
+      apiUrl: cfg.apiUrl,
+      bizCode: '103001',
+      payload,
+      accessToken: params.session.accessToken,
+      clientSecret: secret,
+    });
+    return parseXSenseEventHistory(data);
+  } catch {
+    return [];
+  }
 }

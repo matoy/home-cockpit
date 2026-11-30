@@ -19,8 +19,8 @@ import {
   ShieldAlert,
   Wifi,
   WifiOff,
-  Filter,
 } from 'lucide-react';
+import { DeviceEventLogPanel } from './DeviceEventLogPanel';
 import { ConnectivityBatteryKpi } from './ui';
 import { useI18n } from './I18nProvider';
 import type { DashboardPayload, TabId } from '@/types';
@@ -44,7 +44,6 @@ export function ContactsTab({ data, onNavigateTab }: ContactsTabProps) {
   const { contacts } = data;
   const [stateFilter, setStateFilter] = useState<StateFilter>('all');
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('all');
-  const [transitionsOnly, setTransitionsOnly] = useState<boolean>(true);
 
   const visibleSensors = useMemo(() => {
     return contacts.sensors.filter((s) => {
@@ -54,13 +53,7 @@ export function ContactsTab({ data, onNavigateTab }: ContactsTabProps) {
     });
   }, [contacts.sensors, stateFilter]);
 
-  const visibleEvents = useMemo(() => {
-    return contacts.events.filter((ev) => {
-      if (selectedDeviceId !== 'all' && ev.deviceId !== selectedDeviceId) return false;
-      if (transitionsOnly && !ev.isTransition) return false;
-      return true;
-    });
-  }, [contacts.events, selectedDeviceId, transitionsOnly]);
+  const contactUnifiedEvents = data.deviceEvents?.contact ?? [];
 
   const contactSensorsHealth = useMemo(() => {
     const deviceById = new Map(data.devices.map((d) => [d.id, d]));
@@ -378,103 +371,18 @@ export function ContactsTab({ data, onNavigateTab }: ContactsTabProps) {
           )}
         </div>
 
-        {/* Journal historique des ouvertures / fermetures */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Filter className="h-4 w-4 text-indigo-400" />
-                {t('contacts.historyTitle', { count: visibleEvents.length })}
-              </h3>
-              <p className="text-xs text-slate-400">
-                {t('contacts.historySub')}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={selectedDeviceId}
-                onChange={(e) => setSelectedDeviceId(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="all">{t('contacts.allSensors')}</option>
-                {contacts.sensors.map((s) => (
-                  <option key={s.deviceId} value={s.deviceId}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={transitionsOnly}
-                  onChange={(e) => setTransitionsOnly(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 text-indigo-600"
-                />
-                {t('contacts.transitionsOnly')}
-              </label>
-            </div>
-          </div>
-
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {visibleEvents.length === 0 ? (
-              <div className="py-12 text-center text-xs text-slate-500">
-                {t('contacts.noMatchingEvents')}
-              </div>
-            ) : (
-              visibleEvents.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3.5 py-2 text-xs"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {ev.isOpen ? (
-                      <DoorOpen className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                    ) : (
-                      <DoorClosed className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                    )}
-                    <div className="min-w-0">
-                      <div className="font-medium text-slate-200 truncate">{ev.deviceName}</div>
-                      <div className="text-[10px] text-slate-500 flex items-center gap-1.5">
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: ev.roomColor }}
-                        />
-                        <span>{ev.roomName}</span>
-                        <span>·</span>
-                        <span className="font-mono">
-                          {new Date(ev.recordedAt).toLocaleString(intlLocale, {
-                            day: '2-digit',
-                            month: '2-digit',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold shrink-0 border ${
-                      ev.isOpen
-                        ? 'border-amber-500/30 bg-amber-500/15 text-amber-300'
-                        : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
-                    }`}
-                  >
-                    {ev.isTransition && ev.prevIsOpen !== null && ev.prevIsOpen !== undefined
-                      ? ev.prevIsOpen
-                        ? t('contacts.transOpenToClosed')
-                        : t('contacts.transClosedToOpen')
-                      : ev.isOpen
-                        ? t('contacts.badgeOpen')
-                        : t('contacts.badgeClosed')}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+        {/* Journal unifié des ouvertures & événements */}
+        <DeviceEventLogPanel
+          title={t('events.contactsTitle')}
+          subtitle={t('contacts.historySub')}
+          events={contactUnifiedEvents}
+          devices={contacts.sensors.map((s) => ({ id: s.deviceId, name: s.name }))}
+          selectedDeviceId={selectedDeviceId}
+          onSelectDeviceId={setSelectedDeviceId}
+          exportFilename={`home-cockpit-contacts-events-${data.range}.csv`}
+          accent="indigo"
+          maxHeightClass="max-h-72"
+        />
       </div>
     </div>
   );

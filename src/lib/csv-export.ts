@@ -1,4 +1,4 @@
-import type { DashboardPayload, RoomSummary } from '@/types';
+import type { DashboardPayload, EnrichedDeviceEventItem, RoomSummary } from '@/types';
 
 const CSV_FORMULA_PREFIXES = ['=', '+', '-', '@', '\t', '\r'];
 
@@ -76,6 +76,43 @@ export function buildClimateStatsCsv(roomSummaries: RoomSummary[]): string {
     rs.avgHumidityPct,
     rs.dewPointC,
     rs.comfort.label,
+  ]);
+
+  return `\uFEFF${[toCsvLine(header), ...rows.map(toCsvLine)].join('\r\n')}`;
+}
+
+/**
+ * Génère un CSV UTF-8 (avec BOM) du journal unifié d'événements d'appareils.
+ */
+export function buildDeviceEventsCsv(events: EnrichedDeviceEventItem[]): string {
+  const header = [
+    'Date_ISO',
+    'Appareil',
+    'Piece',
+    'Systeme',
+    'Domaine',
+    'Type',
+    'Severite',
+    'Source',
+    'Origine',
+    'Resume',
+    'Avant',
+    'Apres',
+  ];
+
+  const rows = events.map((ev) => [
+    ev.occurredAt,
+    ev.deviceName,
+    ev.roomName,
+    ev.vendor,
+    ev.domain,
+    ev.eventType,
+    ev.severity,
+    ev.source,
+    ev.origin ?? '',
+    ev.summary,
+    ev.prevValue ?? '',
+    ev.newValue ?? '',
   ]);
 
   return `\uFEFF${[toCsvLine(header), ...rows.map(toCsvLine)].join('\r\n')}`;

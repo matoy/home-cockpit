@@ -5,6 +5,7 @@ import { getDb, type AppDatabase } from '@/db';
 import {
   automations,
   collectionLogs,
+  deviceEvents,
   devices,
   deviceVendorLinks,
   meterReadings,
@@ -32,6 +33,10 @@ import type {
   BackupStats,
   CollectionLogRecord,
   DeviceCategory,
+  DeviceEventDomain,
+  DeviceEventRecord,
+  DeviceEventSeverity,
+  DeviceEventSource,
   DeviceRecord,
   DeviceVendorLinkRecord,
   DpConfig,
@@ -95,6 +100,7 @@ export interface BackupArchiveV1 {
     vendorConnections: BackupVendorConnectionItem[];
     metricReadings: MetricReadingRecord[];
     meterReadings?: MeterReadingRecord[];
+    deviceEvents?: DeviceEventRecord[];
     collectionLogs: CollectionLogRecord[];
   };
 }
@@ -174,6 +180,7 @@ function computeStatsFromData(
     vendorConnections: data.vendorConnections.length,
     encryptedSessionsCount,
     metricReadings: data.metricReadings.length,
+    deviceEvents: data.deviceEvents?.length ?? 0,
     collectionLogs: data.collectionLogs.length,
     metricsDateMin: minIso,
     metricsDateMax: maxIso,
@@ -264,6 +271,12 @@ export async function exportBackupArchive(options?: {
           .map((l) => ({ ...l }))
       : [];
 
+    const exportedDeviceEvents = includeMetrics
+      ? state.deviceEvents
+          .filter((ev) => !cutoffIso || ev.occurredAt >= cutoffIso)
+          .map((ev) => ({ ...ev }))
+      : [];
+
     const exportedVendorConnections: BackupVendorConnectionItem[] = (
       Object.keys(state.vendorConnections) as VendorId[]
     ).map((vendor) => {
@@ -300,6 +313,7 @@ export async function exportBackupArchive(options?: {
       vendorConnections: exportedVendorConnections,
       metricReadings: exportedReadings,
       meterReadings: exportedMeterReadings,
+      ...(exportedDeviceEvents.length > 0 ? { deviceEvents: exportedDeviceEvents } : {}),
       collectionLogs: exportedLogs,
     };
   } else {
@@ -315,6 +329,7 @@ export async function exportBackupArchive(options?: {
       connRows,
       readingRows,
       meterReadingRows,
+      deviceEventRows,
       logRows,
     ] = await Promise.all([
       db.select().from(rooms).orderBy(asc(rooms.id)),
@@ -346,6 +361,19 @@ export async function exportBackupArchive(options?: {
               .select()
               .from(meterReadings)
               .orderBy(asc(meterReadings.recordedAt), asc(meterReadings.id))
+        : Promise.resolve([]),
+      includeMetrics
+        ? (cutoff
+            ? db
+                .select()
+                .from(deviceEvents)
+                .where(gte(deviceEvents.occurredAt, cutoff))
+                .orderBy(asc(deviceEvents.occurredAt), asc(deviceEvents.id))
+            : db
+                .select()
+                .from(deviceEvents)
+                .orderBy(asc(deviceEvents.occurredAt), asc(deviceEvents.id))
+          ).catch(() => [])
         : Promise.resolve([]),
       includeMetrics
         ? cutoff
@@ -493,6 +521,39 @@ export async function exportBackupArchive(options?: {
         energyKwh: m.energyKwh,
         powerW: m.powerW,
       })),
+      ...(deviceEventRows.length > 0
+        ? {
+            deviceEvents: deviceEventRows.map((ev) => ({
+              id: ev.id,
+              deviceId: ev.deviceId,
+              roomId: ev.roomId,
+              vendor: isValidVendorId(ev.vendor) ? ev.vendor : 'tuya',
+              domain:
+                ev.domain === 'contact' ||
+                ev.domain === 'cover' ||
+                ev.domain === 'hvac' ||
+                ev.domain === 'security'
+                  ? (ev.domain as DeviceEventDomain)
+                  : 'security',
+              eventType: ev.eventType,
+              severity:
+                ev.severity === 'critical' || ev.severity === 'warning'
+                  ? (ev.severity as DeviceEventSeverity)
+                  : 'info',
+              source:
+                ev.source === 'cloud_log' || ev.source === 'cloud_execution'
+                  ? (ev.source as DeviceEventSource)
+                  : 'state_diff',
+              origin: ev.origin ?? null,
+              summary: ev.summary,
+              prevValue: ev.prevValue ?? null,
+              newValue: ev.newValue ?? null,
+              metadata: ev.metadata ?? null,
+              dedupKey: ev.dedupKey,
+              occurredAt: ev.occurredAt.toISOString(),
+            })),
+          }
+        : {}),
       collectionLogs: logRows.map((l) => ({
         id: l.id,
         executedAt: l.executedAt.toISOString(),
@@ -901,6 +962,45 @@ export function parseAndValidateBackupBuffer(rawBuffer: Buffer): {
     });
   }
 
+  const rawDeviceEvents = Array.isArray(dataRec.deviceEvents) ? dataRec.deviceEvents : [];
+  const parsedDeviceEvents: DeviceEventRecord[] = [];
+  for (const item of rawDeviceEvents) {
+    const rec = asRecord(item);
+    const deviceId = toStringOrNull(rec?.deviceId);
+    const eventType = toStringOrNull(rec?.eventType);
+    const summary = toStringOrNull(rec?.summary);
+    const dedupKey = toStringOrNull(rec?.dedupKey);
+    const occurredAt = normalizeIsoDateOrNull(rec?.occurredAt);
+    if (!rec || !deviceId || !eventType || !summary || !dedupKey || !occurredAt) continue;
+    parsedDeviceEvents.push({
+      id: Math.trunc(toFiniteNumber(rec.id, parsedDeviceEvents.length + 1)),
+      deviceId,
+      roomId: toNullableNumber(rec.roomId) !== null ? Math.trunc(toNullableNumber(rec.roomId)!) : null,
+      vendor: isValidVendorId(rec.vendor) ? rec.vendor : 'tuya',
+      domain:
+        rec.domain === 'contact' ||
+        rec.domain === 'cover' ||
+        rec.domain === 'hvac' ||
+        rec.domain === 'security'
+          ? rec.domain
+          : 'security',
+      eventType,
+      severity:
+        rec.severity === 'critical' || rec.severity === 'warning' ? rec.severity : 'info',
+      source:
+        rec.source === 'cloud_log' || rec.source === 'cloud_execution'
+          ? rec.source
+          : 'state_diff',
+      origin: toStringOrNull(rec.origin),
+      summary,
+      prevValue: toStringOrNull(rec.prevValue),
+      newValue: toStringOrNull(rec.newValue),
+      metadata: asRecord(rec.metadata),
+      dedupKey,
+      occurredAt,
+    });
+  }
+
   const data: BackupArchiveV1['data'] = {
     rooms: parsedRooms,
     devices: parsedDevices,
@@ -910,6 +1010,7 @@ export function parseAndValidateBackupBuffer(rawBuffer: Buffer): {
     vendorConnections: parsedConns,
     metricReadings: parsedReadings,
     ...(parsedMeterReadings.length > 0 ? { meterReadings: parsedMeterReadings } : {}),
+    ...(parsedDeviceEvents.length > 0 ? { deviceEvents: parsedDeviceEvents } : {}),
     collectionLogs: parsedLogs,
   };
 
@@ -1087,6 +1188,7 @@ export async function importBackupArchive(
     automations: 0,
     vendorConnections: 0,
     metricReadings: 0,
+    deviceEvents: 0,
     collectionLogs: 0,
   };
   let skippedMetricsDuplicates = 0;
@@ -1164,11 +1266,20 @@ export async function importBackupArchive(
           state.meterReadings = [];
         }
 
+        state.deviceEvents = (archive.data.deviceEvents ?? [])
+          .filter((ev) => validDeviceIds.has(ev.deviceId))
+          .map((ev) => ({
+            ...ev,
+            roomId: ev.roomId !== null && validRoomIds.has(ev.roomId) ? ev.roomId : null,
+          }));
+        imported.deviceEvents = state.deviceEvents.length;
+
         state.logs = archive.data.collectionLogs.map((l) => ({ ...l }));
         imported.collectionLogs = state.logs.length;
       } else {
         // Conserver uniquement les relevés rattachés aux appareils conservés
         state.readings = state.readings.filter((r) => validDeviceIds.has(r.deviceId));
+        state.deviceEvents = state.deviceEvents.filter((ev) => validDeviceIds.has(ev.deviceId));
       }
 
       state.nextRoomId =
@@ -1181,6 +1292,8 @@ export async function importBackupArchive(
         state.readings.reduce((m, r) => Math.max(m, r.id), 0) + 1;
       state.nextLogId =
         state.logs.reduce((m, l) => Math.max(m, l.id), 0) + 1;
+      state.nextDeviceEventId =
+        state.deviceEvents.reduce((m, ev) => Math.max(m, ev.id), 0) + 1;
     } else {
       // mode === 'merge' (Upsert)
       const roomIdMap = new Map<number, number>();
@@ -1354,6 +1467,26 @@ export async function importBackupArchive(
             state.meterReadings.push({ ...m, id: state.nextMeterReadingId++, recordedAt: iso });
           }
         }
+
+        if (archive.data.deviceEvents && archive.data.deviceEvents.length > 0) {
+          const existingEventKeys = new Set(state.deviceEvents.map((ev) => ev.dedupKey));
+          for (const ev of archive.data.deviceEvents) {
+            if (!validDeviceIds.has(ev.deviceId)) continue;
+            if (existingEventKeys.has(ev.dedupKey)) continue;
+            existingEventKeys.add(ev.dedupKey);
+            const mappedRoomId =
+              ev.roomId !== null
+                ? (roomIdMap.get(ev.roomId) ?? (roomById.has(ev.roomId) ? ev.roomId : null))
+                : null;
+            state.deviceEvents.push({
+              ...ev,
+              id: state.nextDeviceEventId++,
+              roomId: mappedRoomId,
+              occurredAt: normalizeIsoDate(ev.occurredAt),
+            });
+            imported.deviceEvents++;
+          }
+        }
       }
     }
 
@@ -1380,6 +1513,7 @@ export async function importBackupArchive(
     if (importMetrics) {
       await db.delete(metricReadings);
       await db.delete(meterReadings);
+      await db.delete(deviceEvents);
       await db.delete(collectionLogs);
     }
 
@@ -1647,6 +1781,36 @@ export async function importBackupArchive(
         const chunk = logValues.slice(i, i + METRIC_INSERT_CHUNK_SIZE);
         await db.insert(collectionLogs).values(chunk);
         imported.collectionLogs += chunk.length;
+      }
+
+      if (archive.data.deviceEvents && archive.data.deviceEvents.length > 0) {
+        const eventValues = archive.data.deviceEvents
+          .filter((ev) => validDeviceIds.has(ev.deviceId))
+          .map((ev) => ({
+            deviceId: ev.deviceId,
+            roomId: ev.roomId !== null && validRoomIds.has(ev.roomId) ? ev.roomId : null,
+            vendor: ev.vendor,
+            domain: ev.domain,
+            eventType: ev.eventType,
+            severity: ev.severity,
+            source: ev.source,
+            origin: ev.origin,
+            summary: ev.summary,
+            prevValue: ev.prevValue,
+            newValue: ev.newValue,
+            metadata: ev.metadata ?? null,
+            dedupKey: ev.dedupKey,
+            occurredAt: new Date(ev.occurredAt),
+          }));
+        for (let i = 0; i < eventValues.length; i += METRIC_INSERT_CHUNK_SIZE) {
+          const chunk = eventValues.slice(i, i + METRIC_INSERT_CHUNK_SIZE);
+          const insertedRows = await db
+            .insert(deviceEvents)
+            .values(chunk)
+            .onConflictDoNothing({ target: deviceEvents.dedupKey })
+            .returning({ id: deviceEvents.id });
+          imported.deviceEvents += insertedRows.length;
+        }
       }
     }
 
@@ -2045,6 +2209,42 @@ export async function importBackupArchive(
               },
             });
         }
+      }
+    }
+
+    if (importMetrics && archive.data.deviceEvents && archive.data.deviceEvents.length > 0) {
+      const eventValues = archive.data.deviceEvents
+        .filter((ev) => validDeviceIds.has(ev.deviceId))
+        .map((ev) => {
+          const mappedRoomId =
+            ev.roomId !== null
+              ? (roomIdMap.get(ev.roomId) ?? (roomById.has(ev.roomId) ? ev.roomId : null))
+              : null;
+          return {
+            deviceId: ev.deviceId,
+            roomId: mappedRoomId,
+            vendor: ev.vendor,
+            domain: ev.domain,
+            eventType: ev.eventType,
+            severity: ev.severity,
+            source: ev.source,
+            origin: ev.origin,
+            summary: ev.summary,
+            prevValue: ev.prevValue,
+            newValue: ev.newValue,
+            metadata: ev.metadata ?? null,
+            dedupKey: ev.dedupKey,
+            occurredAt: new Date(normalizeIsoDate(ev.occurredAt)),
+          };
+        });
+      for (let i = 0; i < eventValues.length; i += METRIC_INSERT_CHUNK_SIZE) {
+        const chunk = eventValues.slice(i, i + METRIC_INSERT_CHUNK_SIZE);
+        const insertedRows = await db
+          .insert(deviceEvents)
+          .values(chunk)
+          .onConflictDoNothing({ target: deviceEvents.dedupKey })
+          .returning({ id: deviceEvents.id });
+        imported.deviceEvents += insertedRows.length;
       }
     }
 

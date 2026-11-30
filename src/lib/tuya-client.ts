@@ -1162,6 +1162,7 @@ export interface TuyaReportLogEntry {
   code: string;
   value: unknown;
   eventTimeMs: number;
+  eventId?: number;
 }
 
 export async function fetchTuyaDeviceReportLogs(params: {
@@ -1170,6 +1171,7 @@ export async function fetchTuyaDeviceReportLogs(params: {
   startTimeMs: number;
   endTimeMs: number;
   size?: number;
+  maxPages?: number;
 }): Promise<TuyaReportLogEntry[]> {
   if (
     !getTuyaConfig().configured ||
@@ -1181,22 +1183,107 @@ export async function fetchTuyaDeviceReportLogs(params: {
     return [];
   }
 
+  const pageSize = Math.min(100, Math.max(10, params.size ?? 50));
+  const maxPages = Math.min(5, Math.max(1, params.maxPages ?? 3));
+  const entries: TuyaReportLogEntry[] = [];
+  let lastRowKey: string | undefined;
+
+  try {
+    for (let page = 0; page < maxPages; page++) {
+      const query = new URLSearchParams({
+        codes: params.codes.join(','),
+        start_time: String(Math.floor(params.startTimeMs)),
+        end_time: String(Math.floor(params.endTimeMs)),
+        size: String(pageSize),
+      });
+      if (lastRowKey) {
+        query.set('last_row_key', lastRowKey);
+      }
+
+      const res = await tuyaRequest<
+        | {
+            has_more?: boolean;
+            last_row_key?: string;
+            next_row_key?: string;
+            logs?: Array<{ code?: string; value?: unknown; event_time?: number | string }>;
+          }
+        | Array<{ code?: string; value?: unknown; event_time?: number | string }>
+      >(`/v1.0/iot-03/devices/${encodeURIComponent(params.deviceId)}/report-logs?${query.toString()}`);
+
+      const rawLogs = Array.isArray(res) ? res : (res?.logs ?? []);
+      if (rawLogs.length === 0) break;
+
+      for (const item of rawLogs) {
+        if (!item || typeof item.code !== 'string') continue;
+        const rawTs = Number(item.event_time);
+        if (!Number.isFinite(rawTs) || rawTs <= 0) continue;
+        const eventTimeMs = rawTs < 1e12 ? rawTs * 1000 : rawTs;
+        entries.push({
+          code: item.code,
+          value: item.value,
+          eventTimeMs,
+        });
+      }
+
+      if (Array.isArray(res)) break;
+      const nextKey = res?.last_row_key || res?.next_row_key;
+      if (!res?.has_more || !nextKey || nextKey === lastRowKey || rawLogs.length < pageSize) {
+        break;
+      }
+      lastRowKey = nextKey;
+    }
+
+    entries.sort((a, b) => a.eventTimeMs - b.eventTimeMs);
+    return entries;
+  } catch {
+    entries.sort((a, b) => a.eventTimeMs - b.eventTimeMs);
+    return entries;
+  }
+}
+
+export async function fetchTuyaDeviceLogs(params: {
+  deviceId: string;
+  startTimeMs: number;
+  endTimeMs: number;
+  types?: string;
+  size?: number;
+}): Promise<TuyaReportLogEntry[]> {
+  if (
+    !getTuyaConfig().configured ||
+    !Number.isFinite(params.startTimeMs) ||
+    !Number.isFinite(params.endTimeMs) ||
+    params.endTimeMs <= params.startTimeMs
+  ) {
+    return [];
+  }
+
   const query = new URLSearchParams({
-    codes: params.codes.join(','),
+    type: params.types ?? '1,2,3,4,7',
     start_time: String(Math.floor(params.startTimeMs)),
     end_time: String(Math.floor(params.endTimeMs)),
-    size: String(params.size ?? 50),
+    size: String(Math.min(50, Math.max(10, params.size ?? 40))),
   });
 
   try {
     const res = await tuyaRequest<
-      | { logs?: Array<{ code?: string; value?: unknown; event_time?: number | string }> }
-      | Array<{ code?: string; value?: unknown; event_time?: number | string }>
-    >(`/v1.0/iot-03/devices/${encodeURIComponent(params.deviceId)}/report-logs?${query.toString()}`);
+      | {
+          logs?: Array<{
+            code?: string;
+            value?: unknown;
+            event_time?: number | string;
+            event_id?: number;
+          }>;
+        }
+      | Array<{
+          code?: string;
+          value?: unknown;
+          event_time?: number | string;
+          event_id?: number;
+        }>
+    >(`/v1.0/devices/${encodeURIComponent(params.deviceId)}/logs?${query.toString()}`);
 
     const rawLogs = Array.isArray(res) ? res : (res?.logs ?? []);
     const entries: TuyaReportLogEntry[] = [];
-
     for (const item of rawLogs) {
       if (!item || typeof item.code !== 'string') continue;
       const rawTs = Number(item.event_time);
@@ -1206,9 +1293,9 @@ export async function fetchTuyaDeviceReportLogs(params: {
         code: item.code,
         value: item.value,
         eventTimeMs,
+        ...(typeof item.event_id === 'number' ? { eventId: item.event_id } : {}),
       });
     }
-
     entries.sort((a, b) => a.eventTimeMs - b.eventTimeMs);
     return entries;
   } catch {

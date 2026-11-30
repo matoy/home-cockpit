@@ -30,6 +30,7 @@ import {
   isXiaomiSecurityOrHomeDevice,
   type XiaomiDeviceSummary,
 } from '@/lib/vendors/xiaomi-display';
+import { DeviceEventLogPanel } from './DeviceEventLogPanel';
 import { ConnectivityBatteryKpi } from './ui';
 import { useI18n } from './I18nProvider';
 import type { DashboardPayload, DeviceRecord, RoomRecord, TabId } from '@/types';
@@ -100,6 +101,7 @@ export function SecurityTab({
   const { t, locale, intlLocale } = useI18n();
   const [filter, setFilter] = useState<SecurityFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedHistoryDeviceId, setSelectedHistoryDeviceId] = useState<string>('all');
 
   const roomById = useMemo(
     () => new Map(data.rooms.map((r) => [r.id, r])),
@@ -440,14 +442,20 @@ export function SecurityTab({
                   const displayName = device.customName || device.name;
                   const meta = VENDOR_REGISTRY[device.primaryVendor];
                   const rssi = xsense?.wifiRssiDbm ?? xiaomi?.wifiRssiDbm ?? null;
+                  const isHistorySelected = selectedHistoryDeviceId === device.id;
 
                   return (
                     <div
                       key={device.id}
-                      className={`rounded-2xl border p-4 space-y-3 transition ${
-                        isAlert
-                          ? 'border-rose-500/60 bg-rose-950/25'
-                          : 'border-slate-800 bg-slate-900/70'
+                      onClick={() =>
+                        setSelectedHistoryDeviceId(isHistorySelected ? 'all' : device.id)
+                      }
+                      className={`cursor-pointer rounded-2xl border p-4 space-y-3 transition ${
+                        isHistorySelected
+                          ? 'border-rose-500 ring-1 ring-rose-500/40 bg-slate-900/80'
+                          : isAlert
+                            ? 'border-rose-500/60 bg-rose-950/25 hover:border-rose-500/80'
+                            : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -644,6 +652,22 @@ export function SecurityTab({
             </section>
           ))}
         </div>
+      )}
+
+      {allItems.length > 0 && (
+        <DeviceEventLogPanel
+          title={t('events.securityTitle')}
+          subtitle={t('events.securitySub')}
+          events={data.deviceEvents?.security ?? []}
+          devices={allItems.map(({ device }) => ({
+            id: device.id,
+            name: device.customName || device.name,
+          }))}
+          selectedDeviceId={selectedHistoryDeviceId}
+          onSelectDeviceId={setSelectedHistoryDeviceId}
+          exportFilename={`home-cockpit-security-events-${data.range}.csv`}
+          accent="rose"
+        />
       )}
     </div>
   );

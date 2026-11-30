@@ -3,6 +3,7 @@ import { isDatabaseConfigured, type AppDatabase } from '@/db';
 import {
   automations,
   collectionLogs,
+  deviceEvents,
   devices,
   deviceVendorLinks,
   meterReadings,
@@ -30,6 +31,10 @@ import type {
   AutomationRuleType,
   CollectionLogRecord,
   DeviceCategory,
+  DeviceEventDomain,
+  DeviceEventRecord,
+  DeviceEventSeverity,
+  DeviceEventSource,
   DeviceRecord,
   DeviceVendorLinkRecord,
   DpConfig,
@@ -251,6 +256,38 @@ export function mapDbLog(row: typeof collectionLogs.$inferSelect): CollectionLog
   };
 }
 
+export function mapDbDeviceEvent(row: typeof deviceEvents.$inferSelect): DeviceEventRecord {
+  const domain: DeviceEventDomain =
+    row.domain === 'contact' ||
+    row.domain === 'cover' ||
+    row.domain === 'hvac' ||
+    row.domain === 'security'
+      ? row.domain
+      : 'security';
+  const severity: DeviceEventSeverity =
+    row.severity === 'critical' || row.severity === 'warning' ? row.severity : 'info';
+  const source: DeviceEventSource =
+    row.source === 'cloud_log' || row.source === 'cloud_execution' ? row.source : 'state_diff';
+
+  return {
+    id: row.id,
+    deviceId: row.deviceId,
+    roomId: row.roomId,
+    vendor: isValidVendorId(row.vendor) ? row.vendor : 'tuya',
+    domain,
+    eventType: row.eventType,
+    severity,
+    source,
+    origin: row.origin ?? null,
+    summary: row.summary,
+    prevValue: row.prevValue ?? null,
+    newValue: row.newValue ?? null,
+    metadata: row.metadata ?? null,
+    dedupKey: row.dedupKey,
+    occurredAt: row.occurredAt.toISOString(),
+  };
+}
+
 export function mapDbAutomation(row: typeof automations.$inferSelect): AutomationRecord {
   const ruleType: AutomationRuleType = row.ruleType === 'scene' ? 'scene' : 'automation';
   const vendor: VendorId = isValidVendorId(row.vendor) ? row.vendor : 'tuya';
@@ -325,6 +362,7 @@ export async function ensureSchemaInitialized(db: AppDatabase): Promise<void> {
             AND to_regclass('public.vendor_connections') IS NOT NULL
             AND to_regclass('public.alert_events') IS NOT NULL
             AND to_regclass('public.meter_readings') IS NOT NULL
+            AND to_regclass('public.device_events') IS NOT NULL
             AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'systems')
             AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'ignore_offline_alert')
             AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'invert_cover_badge')
@@ -606,6 +644,34 @@ export async function ensureSchemaInitialized(db: AppDatabase): Promise<void> {
       `);
       await db.execute(sql`
         CREATE INDEX IF NOT EXISTS "idx_meter_readings_granularity_date" ON "meter_readings" ("granularity", "date_key")
+      `);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "device_events" (
+          "id" serial PRIMARY KEY NOT NULL,
+          "device_id" text NOT NULL REFERENCES "devices"("id") ON DELETE CASCADE,
+          "room_id" integer REFERENCES "rooms"("id") ON DELETE SET NULL,
+          "vendor" text DEFAULT 'tuya' NOT NULL,
+          "domain" text NOT NULL,
+          "event_type" text NOT NULL,
+          "severity" text DEFAULT 'info' NOT NULL,
+          "source" text DEFAULT 'state_diff' NOT NULL,
+          "origin" text,
+          "summary" text NOT NULL,
+          "prev_value" text,
+          "new_value" text,
+          "metadata" jsonb,
+          "dedup_key" text NOT NULL,
+          "occurred_at" timestamp with time zone DEFAULT now() NOT NULL
+        )
+      `);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS "idx_device_events_dedup" ON "device_events" ("dedup_key")
+      `);
+      await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS "idx_device_events_domain_time" ON "device_events" ("domain", "occurred_at")
+      `);
+      await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS "idx_device_events_device_time" ON "device_events" ("device_id", "occurred_at")
       `);
       await db.execute(sql`
         INSERT INTO "device_vendor_links" ("device_id", "vendor", "external_id", "external_name", "is_primary_telemetry")

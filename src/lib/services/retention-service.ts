@@ -8,6 +8,7 @@ const RETENTION_INTERVAL_MS = 24 * 3_600_000;
 export interface RetentionConfig {
   rawRetentionDays: number;
   maxRetentionDays: number;
+  eventsRetentionDays: number;
 }
 
 export function getRetentionConfigFromEnv(
@@ -21,7 +22,11 @@ export function getRetentionConfigFromEnv(
   const maxRetentionDays =
     Number.isFinite(maxDays) && maxDays >= 0 ? Math.round(maxDays) : 730;
 
-  return { rawRetentionDays, maxRetentionDays };
+  const eventsDays = Number(env.EVENTS_RETENTION_DAYS ?? rawRetentionDays);
+  const eventsRetentionDays =
+    Number.isFinite(eventsDays) && eventsDays >= 7 ? Math.round(eventsDays) : rawRetentionDays;
+
+  return { rawRetentionDays, maxRetentionDays, eventsRetentionDays };
 }
 
 export function buildRetentionCutoffs(
@@ -49,6 +54,7 @@ export async function runMetricsRetention(
   rolledUpBuckets: number;
   prunedReadings: number;
   prunedLogs: number;
+  prunedEvents: number;
 }> {
   const [stateRow] = await db
     .select({ lastSentAt: alertEvents.lastSentAt })
@@ -56,10 +62,10 @@ export async function runMetricsRetention(
     .where(eq(alertEvents.dedupKey, RETENTION_STATE_KEY));
 
   if (stateRow && now.getTime() - stateRow.lastSentAt.getTime() < RETENTION_INTERVAL_MS) {
-    return { skipped: true, rolledUpBuckets: 0, prunedReadings: 0, prunedLogs: 0 };
+    return { skipped: true, rolledUpBuckets: 0, prunedReadings: 0, prunedLogs: 0, prunedEvents: 0 };
   }
 
-  const { rawRetentionDays, maxRetentionDays } = getRetentionConfigFromEnv();
+  const { rawRetentionDays, maxRetentionDays, eventsRetentionDays } = getRetentionConfigFromEnv();
   const { rollupBefore, pruneBefore } = buildRetentionCutoffs(
     now,
     rawRetentionDays,
@@ -174,21 +180,37 @@ export async function runMetricsRetention(
     (logPruneRows[0] as Record<string, unknown> | undefined)?.cnt ?? 0
   );
 
+  const eventsCutoff = new Date(now.getTime() - eventsRetentionDays * 86_400_000);
+  const eventsPruneRes = await db.execute(sql`
+    WITH del AS (
+      DELETE FROM device_events
+      WHERE occurred_at < ${eventsCutoff}
+      RETURNING 1
+    )
+    SELECT COUNT(*)::int AS cnt FROM del
+  `);
+  const eventsPruneRows = Array.isArray(eventsPruneRes)
+    ? eventsPruneRes
+    : ((eventsPruneRes as { rows?: Array<Record<string, unknown>> }).rows ?? []);
+  const prunedEvents = Number(
+    (eventsPruneRows[0] as Record<string, unknown> | undefined)?.cnt ?? 0
+  );
+
   await db
     .insert(alertEvents)
     .values({
       dedupKey: RETENTION_STATE_KEY,
       severity: 'info',
-      message: `Rollup=${rolledUpBuckets}, prunedReadings=${prunedReadings}, prunedLogs=${prunedLogs}`,
+      message: `Rollup=${rolledUpBuckets}, prunedReadings=${prunedReadings}, prunedLogs=${prunedLogs}, prunedEvents=${prunedEvents}`,
       lastSentAt: now,
     })
     .onConflictDoUpdate({
       target: alertEvents.dedupKey,
       set: {
-        message: `Rollup=${rolledUpBuckets}, prunedReadings=${prunedReadings}, prunedLogs=${prunedLogs}`,
+        message: `Rollup=${rolledUpBuckets}, prunedReadings=${prunedReadings}, prunedLogs=${prunedLogs}, prunedEvents=${prunedEvents}`,
         lastSentAt: now,
       },
     });
 
-  return { skipped: false, rolledUpBuckets, prunedReadings, prunedLogs };
+  return { skipped: false, rolledUpBuckets, prunedReadings, prunedLogs, prunedEvents };
 }

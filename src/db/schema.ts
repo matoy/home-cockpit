@@ -195,3 +195,31 @@ export const meterReadings = pgTable(
     index('idx_meter_readings_granularity_date').on(table.granularity, table.dateKey),
   ]
 );
+
+export const deviceEvents = pgTable(
+  'device_events',
+  {
+    id: serial('id').primaryKey(),
+    deviceId: text('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    roomId: integer('room_id').references(() => rooms.id, { onDelete: 'set null' }),
+    vendor: text('vendor').notNull().default('tuya'),
+    domain: text('domain').notNull(), // 'contact' | 'cover' | 'hvac' | 'security'
+    eventType: text('event_type').notNull(),
+    severity: text('severity').notNull().default('info'), // 'info' | 'warning' | 'critical'
+    source: text('source').notNull().default('state_diff'), // 'cloud_log' | 'cloud_execution' | 'state_diff'
+    origin: text('origin'),
+    summary: text('summary').notNull(),
+    prevValue: text('prev_value'),
+    newValue: text('new_value'),
+    metadata: jsonb('metadata').$type<Record<string, unknown> | null>(),
+    dedupKey: text('dedup_key').notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_device_events_dedup').on(table.dedupKey),
+    index('idx_device_events_domain_time').on(table.domain, table.occurredAt),
+    index('idx_device_events_device_time').on(table.deviceId, table.occurredAt),
+  ]
+);

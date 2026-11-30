@@ -3,6 +3,12 @@ import { collectionLogs, devices } from '@/db/schema';
 import { runPostCollectionAlerting } from '@/lib/alerting';
 import { extractCoverSummary } from '@/lib/covers-utils';
 import { getDemoState, simulateDemoCollection } from '@/lib/demo-store';
+import {
+  diffDeviceStateEvents,
+  persistDeviceEventsInDemo,
+  resolveDeviceEventDomains,
+  type NewDeviceEventInput,
+} from '@/lib/device-events';
 import { sanitizeDeviceDpConfig } from '@/lib/device-utils';
 import { runMetricsRetention } from '@/lib/services/retention-service';
 import { mapDbLog, seedDefaultDataIfEmpty } from '@/lib/services/shared';
@@ -102,10 +108,41 @@ async function collectTuyaLiveInDemoStore(
       lastBatteryPct: metrics.batteryPct,
     });
     const hasCover = coverSummary !== null;
+    const currentSnapshot = {
+      name: dev.name,
+      primaryVendor: 'tuya' as const,
+      category: dev.category,
+      tuyaCategory: dev.tuyaCategory,
+      isOnline: dev.isOnline,
+      lastBatteryPct: metrics.batteryPct ?? dev.lastBatteryPct,
+      lastContactOpen: metrics.contactOpen ?? dev.lastContactOpen,
+      lastRawStatus: rawStatus,
+      dpConfig: effectiveDpConfig,
+    };
+    const hasSecurity = resolveDeviceEventDomains(currentSnapshot).includes('security');
+    const demoEventsToPersist: NewDeviceEventInput[] = diffDeviceStateEvents({
+      previous: {
+        name: dev.name,
+        primaryVendor: 'tuya',
+        category: dev.category,
+        tuyaCategory: dev.tuyaCategory,
+        isOnline: dev.isOnline,
+        lastBatteryPct: dev.lastBatteryPct,
+        lastContactOpen: dev.lastContactOpen,
+        lastRawStatus: dev.lastRawStatus,
+        dpConfig: effectiveDpConfig,
+      },
+      current: currentSnapshot,
+      deviceId: dev.id,
+      roomId: dev.roomId,
+      vendor: 'tuya',
+      occurredAt: now,
+    });
 
     const intermediateEvents = await collectTuyaIntermediateEvents({
       deviceId: dev.id,
       deviceName: dev.name,
+      roomId: dev.roomId,
       tuyaCategory: dev.tuyaCategory,
       category: dev.category,
       lastBatteryPct: metrics.batteryPct,
@@ -113,8 +150,11 @@ async function collectTuyaLiveInDemoStore(
       effectiveDpConfig,
       hasContact: Boolean(effectiveDpConfig.contact?.code) || dev.category === 'contact',
       hasCover,
+      hasSecurity,
       now,
+      eventsOut: demoEventsToPersist,
     });
+    persistDeviceEventsInDemo(state, demoEventsToPersist);
     for (const ev of intermediateEvents) {
       state.readings.push({
         id: state.nextReadingId++,

@@ -1,8 +1,15 @@
 import { extractCoverSummary } from './covers-utils';
+import {
+  buildEventDedupKey,
+  diffDeviceStateEvents,
+  persistDeviceEventsInDemo,
+  type NewDeviceEventInput,
+} from './device-events';
 import { computeHybridEnergyKwh, normalizeTariffTimeline } from './tariff-engine';
 import type {
   AutomationRecord,
   CollectionLogRecord,
+  DeviceEventRecord,
   DeviceRecord,
   DeviceVendorLinkRecord,
   GoogleHomeMode,
@@ -38,6 +45,7 @@ interface DemoState {
   consoApiConfig: { prm: string; token: string; subscribedKva: number | null } | null;
   tariffs: TariffPeriodRecord[];
   automations: AutomationRecord[];
+  deviceEvents: DeviceEventRecord[];
   logs: CollectionLogRecord[];
   nextRoomId: number;
   nextReadingId: number;
@@ -45,6 +53,7 @@ interface DemoState {
   nextTariffId: number;
   nextLogId: number;
   nextLinkId: number;
+  nextDeviceEventId: number;
 }
 
 declare global {
@@ -2339,6 +2348,145 @@ function createInitialDemoState(): DemoState {
     },
   };
 
+  const demoDeviceEvents: DeviceEventRecord[] = [
+    {
+      id: 1,
+      deviceId: 'bf81a2c9entree001',
+      roomId: 1,
+      vendor: 'tuya',
+      domain: 'contact',
+      eventType: 'contact_open',
+      severity: 'warning',
+      source: 'cloud_log',
+      origin: 'Tuya Cloud',
+      summary: 'Ouverture détectée (log intermédiaire Tuya)',
+      prevValue: 'Fermé',
+      newValue: 'Ouvert',
+      metadata: null,
+      dedupKey: buildEventDedupKey('bf81a2c9entree001', 'contact_open', now.getTime() - 2 * 3_600_000),
+      occurredAt: new Date(now.getTime() - 2 * 3_600_000).toISOString(),
+    },
+    {
+      id: 2,
+      deviceId: 'bf81a2c9entree001',
+      roomId: 1,
+      vendor: 'tuya',
+      domain: 'contact',
+      eventType: 'contact_closed',
+      severity: 'info',
+      source: 'cloud_log',
+      origin: 'Tuya Cloud',
+      summary: 'Fermeture détectée (log intermédiaire Tuya)',
+      prevValue: 'Ouvert',
+      newValue: 'Fermé',
+      metadata: null,
+      dedupKey: buildEventDedupKey('bf81a2c9entree001', 'contact_closed', now.getTime() - 115 * 60_000),
+      occurredAt: new Date(now.getTime() - 115 * 60_000).toISOString(),
+    },
+    {
+      id: 3,
+      deviceId: 'somfy_demo_volet_salon',
+      roomId: 1,
+      vendor: 'somfy',
+      domain: 'cover',
+      eventType: 'cover_command',
+      severity: 'info',
+      source: 'cloud_execution',
+      origin: 'Somfy · Scénario « Fermeture soir »',
+      summary: 'Commande fermeture complète (setClosure 100%)',
+      prevValue: 'Ouvert',
+      newValue: 'Fermé',
+      metadata: null,
+      dedupKey: buildEventDedupKey('somfy_demo_volet_salon', 'cover_command', now.getTime() - 5 * 3_600_000),
+      occurredAt: new Date(now.getTime() - 5 * 3_600_000).toISOString(),
+    },
+    {
+      id: 4,
+      deviceId: 'somfy_demo_store_terrasse',
+      roomId: 1,
+      vendor: 'somfy',
+      domain: 'cover',
+      eventType: 'cover_command',
+      severity: 'info',
+      source: 'cloud_execution',
+      origin: 'Somfy · App TaHoma (RTS)',
+      summary: 'Commande repli RTS exécutée (up)',
+      prevValue: null,
+      newValue: 'Repli demandé',
+      metadata: null,
+      dedupKey: buildEventDedupKey('somfy_demo_store_terrasse', 'cover_command', now.getTime() - 3 * 3_600_000),
+      occurredAt: new Date(now.getTime() - 3 * 3_600_000).toISOString(),
+    },
+    {
+      id: 5,
+      deviceId: 'daikin_demo_stylish_salon',
+      roomId: 1,
+      vendor: 'daikin',
+      domain: 'hvac',
+      eventType: 'hvac_mode',
+      severity: 'info',
+      source: 'state_diff',
+      origin: 'Diff collecte Daikin',
+      summary: 'Passage en mode Chauffage · Consigne 21.0°C',
+      prevValue: 'Auto (20.0°C)',
+      newValue: 'Chauffage (21.0°C)',
+      metadata: null,
+      dedupKey: buildEventDedupKey('daikin_demo_stylish_salon', 'hvac_mode', now.getTime() - 4 * 3_600_000),
+      occurredAt: new Date(now.getTime() - 4 * 3_600_000).toISOString(),
+    },
+    {
+      id: 6,
+      deviceId: 'daikin_demo_perfera_chambre',
+      roomId: 4,
+      vendor: 'daikin',
+      domain: 'hvac',
+      eventType: 'hvac_power',
+      severity: 'info',
+      source: 'state_diff',
+      origin: 'Diff collecte Daikin',
+      summary: 'Unité allumée (Chauffage · Mode Silence)',
+      prevValue: 'Arrêt',
+      newValue: 'Allumé (Chauffage)',
+      metadata: null,
+      dedupKey: buildEventDedupKey('daikin_demo_perfera_chambre', 'hvac_power', now.getTime() - 90 * 60_000),
+      occurredAt: new Date(now.getTime() - 90 * 60_000).toISOString(),
+    },
+    {
+      id: 7,
+      deviceId: 'xsense_demo_sc07_salon',
+      roomId: 1,
+      vendor: 'xsense',
+      domain: 'security',
+      eventType: 'security_test',
+      severity: 'info',
+      source: 'cloud_log',
+      origin: 'X-Sense Cloud',
+      summary: 'Auto-test détecteur Fumée & CO réussi',
+      prevValue: 'Normal',
+      newValue: 'Test OK',
+      metadata: null,
+      dedupKey: buildEventDedupKey('xsense_demo_sc07_salon', 'security_test', now.getTime() - 6 * 3_600_000),
+      occurredAt: new Date(now.getTime() - 6 * 3_600_000).toISOString(),
+    },
+    {
+      id: 8,
+      deviceId: 'xiaomi_demo_wleak_sdb',
+      roomId: 5,
+      vendor: 'xiaomi',
+      domain: 'security',
+      eventType: 'low_battery',
+      severity: 'warning',
+      source: 'state_diff',
+      origin: 'Diff collecte Xiaomi',
+      summary: 'Batterie capteur fuite d’eau faible (18%)',
+      prevValue: '24%',
+      newValue: '18%',
+      metadata: null,
+      dedupKey: buildEventDedupKey('xiaomi_demo_wleak_sdb', 'low_battery', now.getTime() - 8 * 3_600_000),
+      occurredAt: new Date(now.getTime() - 8 * 3_600_000).toISOString(),
+    },
+  ];
+
   return {
     rooms,
     devices,
@@ -2349,6 +2497,7 @@ function createInitialDemoState(): DemoState {
     consoApiConfig: { prm: demoPrm, token: 'demo-conso-api-token', subscribedKva: 9 },
     tariffs,
     automations: demoAutomations,
+    deviceEvents: demoDeviceEvents,
     logs,
     nextRoomId: rooms.length + 1,
     nextReadingId,
@@ -2356,6 +2505,7 @@ function createInitialDemoState(): DemoState {
     nextTariffId: tariffs.length + 1,
     nextLogId: logs.length + 1,
     nextLinkId,
+    nextDeviceEventId: demoDeviceEvents.length + 1,
   };
 }
 
@@ -2469,12 +2619,44 @@ export function simulateDemoCollection(trigger: 'schedule' | 'manual'): Collecti
       inserted += 1;
     }
 
+    const previousSnapshot = {
+      name: dev.name,
+      primaryVendor: dev.primaryVendor,
+      category: dev.category,
+      tuyaCategory: dev.tuyaCategory,
+      isOnline: dev.isOnline,
+      lastBatteryPct: dev.lastBatteryPct,
+      lastContactOpen: dev.lastContactOpen,
+      lastRawStatus: dev.lastRawStatus,
+      dpConfig: dev.dpConfig,
+    };
+
     dev.lastPowerW = powerW;
     dev.lastAddEleKwh = addEleKwh;
     dev.lastTempC = tempC;
     dev.lastHumidityPct = humidityPct;
     dev.lastContactOpen = contactOpen;
     dev.lastSeenAt = now.toISOString();
+
+    const diffEvents: NewDeviceEventInput[] = diffDeviceStateEvents({
+      previous: previousSnapshot,
+      current: {
+        name: dev.name,
+        primaryVendor: dev.primaryVendor,
+        category: dev.category,
+        tuyaCategory: dev.tuyaCategory,
+        isOnline: dev.isOnline,
+        lastBatteryPct: dev.lastBatteryPct,
+        lastContactOpen: dev.lastContactOpen,
+        lastRawStatus: dev.lastRawStatus,
+        dpConfig: dev.dpConfig,
+      },
+      deviceId: dev.id,
+      roomId: dev.roomId,
+      vendor: dev.primaryVendor,
+      occurredAt: now,
+    });
+    persistDeviceEventsInDemo(state, diffEvents);
   }
 
   const log: CollectionLogRecord = {
