@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/db';
+import { localizedApiError } from '@/lib/api-i18n';
 import {
   createSessionToken,
   isAnyAuthConfigured,
@@ -17,30 +18,13 @@ import {
 
 const MAX_PASSWORD_LENGTH = 256;
 
-function jsonNoStore(
-  body: Record<string, unknown>,
-  status: number,
-  extraHeaders?: Record<string, string>
-): NextResponse {
-  return NextResponse.json(body, {
-    status,
-    headers: { 'Cache-Control': 'no-store', ...extraHeaders },
-  });
-}
-
 export async function POST(request: Request) {
   if (process.env.NODE_ENV === 'production' && !isAnyAuthConfigured()) {
-    return jsonNoStore(
-      { error: 'APP_PASSWORD ou AUTH_OIDC_* doit être configuré en production.' },
-      503
-    );
+    return localizedApiError(request, 'api.authNotConfigured', 503);
   }
 
   if (!isAppPasswordConfigured() && isOidcConfigured()) {
-    return jsonNoStore(
-      { error: "La connexion par mot de passe est désactivée ; utilisez votre fournisseur d'identité." },
-      403
-    );
+    return localizedApiError(request, 'api.passwordAuthDisabled', 403);
   }
 
   const db = getDb();
@@ -49,11 +33,11 @@ export async function POST(request: Request) {
   const rateState = await checkLoginRateLimit(db, ip, now);
 
   if (rateState.blocked) {
-    return jsonNoStore(
-      {
-        error: `Trop de tentatives échouées. Réessayez dans ${Math.ceil(rateState.retryAfterSec / 60)} min.`,
-      },
+    return localizedApiError(
+      request,
+      'api.rateLimitedMinutes',
       429,
+      { minutes: Math.ceil(rateState.retryAfterSec / 60) },
       { 'Retry-After': String(rateState.retryAfterSec) }
     );
   }
@@ -62,7 +46,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as { password?: string };
     const password = typeof body.password === 'string' ? body.password : '';
     if (password.length > MAX_PASSWORD_LENGTH) {
-      return jsonNoStore({ error: 'Mot de passe trop long.' }, 400);
+      return localizedApiError(request, 'api.passwordTooLong', 400);
     }
 
     if (!verifyAppPassword(password)) {
@@ -70,20 +54,25 @@ export async function POST(request: Request) {
 
       const failure = await recordLoginFailure(db, ip, Date.now());
       if (failure.locked) {
-        return jsonNoStore(
-          { error: 'Trop de tentatives échouées. Compte temporairement bloqué (15 min).' },
+        return localizedApiError(
+          request,
+          'api.rateLimitedLocked',
           429,
+          undefined,
           { 'Retry-After': String(failure.retryAfterSec) }
         );
       }
 
-      return jsonNoStore({ error: 'Mot de passe incorrect' }, 401);
+      return localizedApiError(request, 'api.invalidPassword', 401);
     }
 
     await clearLoginRateLimit(db, ip);
 
     const token = createSessionToken();
-    const response = jsonNoStore({ ok: true }, 200);
+    const response = NextResponse.json(
+      { ok: true },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
     response.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
@@ -93,6 +82,6 @@ export async function POST(request: Request) {
     });
     return response;
   } catch {
-    return jsonNoStore({ error: 'Requête invalide' }, 400);
+    return localizedApiError(request, 'api.invalidRequest', 400);
   }
 }

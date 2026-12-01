@@ -505,6 +505,7 @@ export interface AutomationDiagnostic {
   | 'potential_conflict'
   | 'empty_rule';
   message: string;
+  params?: Record<string, string | number>;
 }
 
 export interface EnrichedAutomation extends AutomationRecord {

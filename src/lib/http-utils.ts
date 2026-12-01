@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { localizedApiError } from '@/lib/api-i18n';
 import { isRequestAuthenticated } from '@/lib/auth';
 import type { OAuthReturnTab } from '@/lib/vendors/crypto-store';
 
@@ -68,14 +69,11 @@ export function safeEqualString(aStr: string, bStr: string): boolean {
 /**
  * Défense en profondeur API : rejette les requêtes non authentifiées en HTTP 401.
  */
-export async function requireApiAuth(): Promise<NextResponse | null> {
+export async function requireApiAuth(request?: Request): Promise<NextResponse | null> {
   if (await isRequestAuthenticated()) {
     return null;
   }
-  return NextResponse.json(
-    { error: 'Non authentifié' },
-    { status: 401, headers: { 'Cache-Control': 'no-store' } }
-  );
+  return localizedApiError(request, 'api.unauthenticated', 401);
 }
 
 /**

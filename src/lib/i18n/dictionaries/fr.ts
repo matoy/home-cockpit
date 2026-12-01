@@ -1365,6 +1365,41 @@ export const fr = {
   'events.type.device_offline': 'Équipement hors ligne',
   'events.type.device_online': 'Retour en ligne',
   'events.type.low_battery': 'Batterie faible',
+
+  // Diagnostics & déclencheurs d’automatisations
+  'automations.diag.missing_device': 'Appareil « {name} » ({deviceId}) absent de l’inventaire synchronisé.',
+  'automations.diag.offline_dependency': 'Dépendance hors-ligne : « {name} » est actuellement déconnecté.',
+  'automations.diag.low_battery_dependency': 'Pile faible ({batteryPct}%) sur le déclencheur « {name} ».',
+  'automations.diag.empty_rule': 'Détails de conditions ou d’actions incomplets dans la réponse Tuya.',
+  'automations.diag.potential_conflict': 'Cible partagée : « {name} » est aussi piloté par {rules}.',
+  'automations.trigger.device': 'Capteur / Appareil',
+  'automations.trigger.timer': 'Horaire',
+  'automations.trigger.weather': 'Météo',
+  'automations.trigger.geofence': 'Géolocalisation',
+  'automations.trigger.manual': 'Manuel (Tap-to-Run)',
+  'automations.trigger.other': 'Autre',
+
+  // Erreurs API backend
+  'api.unauthenticated': 'Non authentifié',
+  'api.invalidRequest': 'Requête invalide',
+  'api.authNotConfigured': 'APP_PASSWORD ou AUTH_OIDC_* doit être configuré en production.',
+  'api.passwordAuthDisabled': 'La connexion par mot de passe est désactivée ; utilisez votre fournisseur d’identité.',
+  'api.passwordTooLong': 'Mot de passe trop long.',
+  'api.invalidPassword': 'Mot de passe incorrect',
+  'api.rateLimitedMinutes': 'Trop de tentatives échouées. Réessayez dans {minutes} min.',
+  'api.rateLimitedLocked': 'Trop de tentatives échouées. Compte temporairement bloqué (15 min).',
+  'api.invalidPayload': 'Paramètres de requête invalides.',
+  'api.notFound': 'Ressource introuvable',
+  'api.deviceNotFound': 'Appareil introuvable',
+  'api.roomNotFound': 'Pièce introuvable',
+  'api.tariffNotFound': 'Tarif introuvable',
+  'api.invalidId': 'Identifiant invalide',
+  'api.invalidName': 'Le nom est requis et ne doit pas dépasser 80 caractères.',
+  'api.cannotRemovePrimaryVendor': 'Impossible de retirer le système principal de cet appareil.',
+  'api.backupFileMissing': 'Veuillez sélectionner un fichier de sauvegarde (.json.gz ou .json).',
+  'api.backupFileTooLarge': 'L’archive dépasse la taille maximale autorisée (35 Mo compressés).',
+  'api.unknownVendor': 'Fournisseur inconnu.',
+  'api.syncFailed': 'Échec de synchronisation.',
 } as const;
 
 export type TranslationKey = keyof typeof fr;

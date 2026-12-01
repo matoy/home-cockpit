@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { translateApiMessage } from '@/lib/api-i18n';
 import { exportBackupArchive } from '@/lib/backup-service';
 import { apiErrorResponse, requireApiAuth } from '@/lib/http-utils';
 import type { BackupMetricsRange } from '@/types';
@@ -12,7 +13,7 @@ const VALID_RANGES: ReadonlySet<BackupMetricsRange> = new Set([
 ]);
 
 export async function GET(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
     return apiErrorResponse(
       'api/backup/export',
       err,
-      'Échec lors de la génération de la sauvegarde.'
+      translateApiMessage(request, 'api.invalidRequest')
     );
   }
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { localizedApiError } from '@/lib/api-i18n';
 import {
   bulkMergeDevices,
   bulkToggleDeviceSystemTag,
@@ -10,7 +11,7 @@ import { apiErrorResponse, requireApiAuth } from '@/lib/http-utils';
 import { isValidVendorId } from '@/lib/vendors/registry';
 
 export async function POST(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
@@ -27,10 +28,7 @@ export async function POST(request: Request) {
 
     if (body.action === 'toggle_system') {
       if (!body.deviceId || !isValidVendorId(body.vendor) || typeof body.enabled !== 'boolean') {
-        return NextResponse.json(
-          { error: 'Paramètres invalides pour toggle_system.' },
-          { status: 400 }
-        );
+        return localizedApiError(request, 'api.invalidPayload', 400);
       }
       const device = await toggleDeviceSystemTag({
         deviceId: body.deviceId,
@@ -38,7 +36,7 @@ export async function POST(request: Request) {
         enabled: body.enabled,
       });
       if (!device) {
-        return NextResponse.json({ error: 'Appareil introuvable' }, { status: 404 });
+        return localizedApiError(request, 'api.deviceNotFound', 404);
       }
       return NextResponse.json({ device });
     }
@@ -55,13 +53,7 @@ export async function POST(request: Request) {
         !isValidVendorId(body.vendor) ||
         typeof body.enabled !== 'boolean'
       ) {
-        return NextResponse.json(
-          {
-            error:
-              'Paramètres invalides pour bulk_toggle_system (deviceIds, vendor et enabled requis).',
-          },
-          { status: 400 }
-        );
+        return localizedApiError(request, 'api.invalidPayload', 400);
       }
       const result = await bulkToggleDeviceSystemTag({
         deviceIds,
@@ -73,20 +65,14 @@ export async function POST(request: Request) {
 
     if (body.action === 'merge') {
       if (!body.targetDeviceId || !body.sourceDeviceId) {
-        return NextResponse.json(
-          { error: 'targetDeviceId et sourceDeviceId sont requis.' },
-          { status: 400 }
-        );
+        return localizedApiError(request, 'api.invalidPayload', 400);
       }
       const device = await mergeDevices({
         targetDeviceId: body.targetDeviceId,
         sourceDeviceId: body.sourceDeviceId,
       });
       if (!device) {
-        return NextResponse.json(
-          { error: 'Appareil cible ou source introuvable.' },
-          { status: 404 }
-        );
+        return localizedApiError(request, 'api.deviceNotFound', 404);
       }
       return NextResponse.json({ device });
     }
@@ -110,16 +96,13 @@ export async function POST(request: Request) {
             .filter((item) => item.targetDeviceId && item.sourceDeviceId)
         : [];
       if (pairs.length === 0) {
-        return NextResponse.json(
-          { error: 'La liste pairs (targetDeviceId, sourceDeviceId) est requise.' },
-          { status: 400 }
-        );
+        return localizedApiError(request, 'api.invalidPayload', 400);
       }
       const result = await bulkMergeDevices({ pairs });
       return NextResponse.json(result);
     }
 
-    return NextResponse.json({ error: 'Action non reconnue.' }, { status: 400 });
+    return localizedApiError(request, 'api.invalidRequest', 400);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Erreur liaison multi-systèmes';
     const status = message.includes('principal') || message.includes('même') ? 400 : 500;
@@ -128,7 +111,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
@@ -137,15 +120,12 @@ export async function DELETE(request: Request) {
     const vendor = searchParams.get('vendor');
 
     if (!deviceId || !isValidVendorId(vendor)) {
-      return NextResponse.json(
-        { error: 'deviceId et vendor valide requis.' },
-        { status: 400 }
-      );
+      return localizedApiError(request, 'api.invalidPayload', 400);
     }
 
     const device = await unlinkDeviceVendor({ deviceId, vendor });
     if (!device) {
-      return NextResponse.json({ error: 'Appareil introuvable' }, { status: 404 });
+      return localizedApiError(request, 'api.deviceNotFound', 404);
     }
     return NextResponse.json({ device });
   } catch (err) {

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { localizedApiError } from '@/lib/api-i18n';
 import { createRoom, deleteRoom, updateRoom } from '@/lib/data-service';
 import { apiErrorResponse, requireApiAuth } from '@/lib/http-utils';
 
@@ -39,7 +40,7 @@ function validateRoomThresholds(fields: {
 }
 
 export async function POST(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
 
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name || name.length > 100) {
-      return NextResponse.json({ error: 'Nom de pièce requis (<= 100 car.)' }, { status: 400 });
+      return localizedApiError(request, 'api.invalidName', 400);
     }
 
     const numericKeys = [
@@ -103,7 +104,7 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
@@ -111,7 +112,7 @@ export async function PATCH(request: Request) {
 
     const id = typeof body.id === 'number' ? body.id : Number(body.id);
     if (!Number.isInteger(id) || id <= 0) {
-      return NextResponse.json({ error: 'ID pièce requis' }, { status: 400 });
+      return localizedApiError(request, 'api.invalidId', 400);
     }
 
     const updates: RoomMutationFields = {};
@@ -119,7 +120,7 @@ export async function PATCH(request: Request) {
     if (body.name !== undefined) {
       const trimmed = typeof body.name === 'string' ? body.name.trim() : '';
       if (!trimmed || trimmed.length > 100) {
-        return NextResponse.json({ error: 'Nom de pièce invalide (<= 100 car.)' }, { status: 400 });
+        return localizedApiError(request, 'api.invalidName', 400);
       }
       updates.name = trimmed;
     }
@@ -170,7 +171,7 @@ export async function PATCH(request: Request) {
 
     const room = await updateRoom(id, updates);
     if (!room) {
-      return NextResponse.json({ error: 'Pièce introuvable' }, { status: 404 });
+      return localizedApiError(request, 'api.roomNotFound', 404);
     }
     return NextResponse.json({ room });
   } catch (err) {
@@ -179,7 +180,7 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
@@ -187,7 +188,7 @@ export async function DELETE(request: Request) {
     const idParam = searchParams.get('id');
     const id = idParam ? Number(idParam) : NaN;
     if (!Number.isInteger(id) || id <= 0) {
-      return NextResponse.json({ error: 'ID pièce invalide' }, { status: 400 });
+      return localizedApiError(request, 'api.invalidId', 400);
     }
 
     await deleteRoom(id);

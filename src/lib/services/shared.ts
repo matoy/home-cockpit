@@ -346,6 +346,10 @@ export function resetSeedCheckCache(): void {
   seedCompletedPromise = null;
 }
 
+export function resetSchemaInitCache(): void {
+  schemaInitPromise = null;
+}
+
 export async function ensureSchemaInitialized(db: AppDatabase): Promise<void> {
   if (!schemaInitPromise) {
     schemaInitPromise = (async () => {

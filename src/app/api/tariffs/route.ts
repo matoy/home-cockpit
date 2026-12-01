@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { localizedApiError } from '@/lib/api-i18n';
 import { createTariff, deleteTariff, updateTariff } from '@/lib/data-service';
 import { apiErrorResponse, requireApiAuth } from '@/lib/http-utils';
 import { asRecord } from '@/lib/utils';
@@ -117,14 +118,14 @@ function parseContributions(raw: unknown): TariffContribution[] | null {
 }
 
 export async function POST(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
     const rawBody = await request.json();
     const body = asRecord(rawBody);
     if (!body) {
-      return NextResponse.json({ error: 'Corps JSON invalide.' }, { status: 400 });
+      return localizedApiError(request, 'api.invalidPayload', 400);
     }
 
     const label = typeof body.label === 'string' ? body.label.trim() : '';
@@ -238,19 +239,19 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
     const rawBody = await request.json();
     const body = asRecord(rawBody);
     if (!body) {
-      return NextResponse.json({ error: 'Corps JSON invalide.' }, { status: 400 });
+      return localizedApiError(request, 'api.invalidPayload', 400);
     }
 
     const id = typeof body.id === 'number' ? body.id : Number(body.id);
     if (!Number.isInteger(id) || id <= 0) {
-      return NextResponse.json({ error: 'ID tarif valide requis' }, { status: 400 });
+      return localizedApiError(request, 'api.invalidId', 400);
     }
 
     const updates: Parameters<typeof updateTariff>[1] = {};
@@ -391,7 +392,7 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
@@ -399,7 +400,7 @@ export async function DELETE(request: Request) {
     const idParam = searchParams.get('id');
     const id = idParam ? Number(idParam) : NaN;
     if (!Number.isInteger(id) || id <= 0) {
-      return NextResponse.json({ error: 'ID tarif invalide' }, { status: 400 });
+      return localizedApiError(request, 'api.invalidId', 400);
     }
 
     const tariffs = await deleteTariff(id);

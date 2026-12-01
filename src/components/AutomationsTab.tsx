@@ -32,6 +32,10 @@ import {
   Timer,
   Layers,
 } from 'lucide-react';
+import {
+  formatLocalizedAutomationDiagnostic,
+  formatLocalizedTriggerCategory,
+} from '@/lib/automation-i18n';
 import { useI18n } from './I18nProvider';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/fr';
 import type {
@@ -396,7 +400,9 @@ export function AutomationsTab({ data, onRefresh }: AutomationsTabProps) {
                                     : t('automations.kindInfo')}
                           </span>
                         </div>
-                        <p className="mt-1 text-[11px] text-slate-300">{ins.message}</p>
+                        <p className="mt-1 text-[11px] text-slate-300">
+                          {formatLocalizedAutomationDiagnostic(ins, t)}
+                        </p>
                       </button>
                     );
                   })}
@@ -418,7 +424,10 @@ export function AutomationsTab({ data, onRefresh }: AutomationsTabProps) {
               <div className="h-44 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
-                    data={automations.triggerBreakdown}
+                    data={automations.triggerBreakdown.map((item) => ({
+                      ...item,
+                      label: formatLocalizedTriggerCategory(item.category, item.label, t),
+                    }))}
                     margin={{ top: 5, right: 12, left: -16, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
@@ -800,7 +809,7 @@ export function AutomationsTab({ data, onRefresh }: AutomationsTabProps) {
                             }`}
                           >
                             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                            <span>{d.message}</span>
+                            <span>{formatLocalizedAutomationDiagnostic(d, t)}</span>
                           </div>
                         ))}
                       </div>

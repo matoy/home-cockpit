@@ -97,6 +97,7 @@ export function buildAutomationsPayload(
           severity: 'info',
           kind: 'missing_device',
           message: `Appareil « ${dRef.name} » (${dRef.deviceId}) absent de l'inventaire synchronisé.`,
+          params: { name: dRef.name, deviceId: dRef.deviceId },
         });
       } else if (rule.enabled && !dRef.isOnline) {
         diagnostics.push({
@@ -106,6 +107,7 @@ export function buildAutomationsPayload(
           severity: 'warning',
           kind: 'offline_dependency',
           message: `Dépendance hors-ligne : « ${dRef.name} » est actuellement déconnecté.`,
+          params: { name: dRef.name },
         });
       }
     }
@@ -119,6 +121,7 @@ export function buildAutomationsPayload(
           severity: 'warning',
           kind: 'low_battery_dependency',
           message: `Pile faible (${trig.batteryPct}%) sur le déclencheur « ${trig.name} ».`,
+          params: { batteryPct: trig.batteryPct, name: trig.name },
         });
       }
     }
@@ -191,6 +194,7 @@ export function buildAutomationsPayload(
         severity: 'warning',
         kind: 'potential_conflict',
         message: `Cible partagée : « ${devName} » est aussi piloté par ${namesList}.`,
+        params: { name: devName, rules: namesList },
       });
       if (r.enabled) r.health = 'warning';
     }

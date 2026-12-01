@@ -61,6 +61,17 @@ test.describe('Home Cockpit Dashboard (Demo Mode)', () => {
     for (const label of expectedTabs) {
       await expect(nav.getByRole('button', { name: new RegExp(label) })).toBeVisible();
     }
+
+    // Config/Setup count badges are green while Monitoring alert/state badges stay amber
+    const devicesBadge = nav.getByRole('button', { name: /Devices/ }).locator('span');
+    await expect(devicesBadge).toHaveClass(/text-emerald-300/);
+    const roomsBadge = nav.getByRole('button', { name: /Rooms/ }).locator('span');
+    await expect(roomsBadge).toHaveClass(/text-emerald-300/);
+
+    const openingsBadge = nav.getByRole('button', { name: /Openings/ }).locator('span');
+    if (await openingsBadge.isVisible()) {
+      await expect(openingsBadge).toHaveClass(/text-amber-300/);
+    }
   });
 
   test('navigates across updated Lot 1-3 tabs and triggers Systems Sync all', async ({ page }) => {

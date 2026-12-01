@@ -1,11 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import {
-  BookOpen,
-  ExternalLink,
-  RefreshCw,
-} from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { VENDOR_IDS, VENDOR_REGISTRY } from '@/lib/vendors/registry';
 import { AlertBanner } from './ui';
 import { useI18n } from './I18nProvider';
@@ -14,8 +9,10 @@ import { ConsoApiVendorCard } from './systems/ConsoApiVendorCard';
 import { DaikinVendorCard } from './systems/DaikinVendorCard';
 import { GenericVendorCard } from './systems/GenericVendorCard';
 import { GoogleHomeVendorCard } from './systems/GoogleHomeVendorCard';
+import { PrimaryCloudVendorCards, XSenseVendorCard } from './systems/PrimaryCloudVendorCards';
 import { SystemsHeader } from './systems/SystemsHeader';
 import { UnconfiguredSystemsSection } from './systems/UnconfiguredSystemsSection';
+import { useXiaomiAuth } from './systems/useXiaomiAuth';
 import { XiaomiVendorCard } from './systems/XiaomiVendorCard';
 
 const CUSTOM_RENDERED_VENDORS = new Set<VendorId>([
@@ -58,7 +55,7 @@ export function SystemsTab({
   onOpenGoogleGuide,
   onOpenConsoApiGuide,
 }: SystemsTabProps) {
-  const { t, intlLocale } = useI18n();
+  const { t } = useI18n();
   const showKasa = data.env.kasaConfigured;
   const showHomeConnect = data.env.homeConnectConfigured;
   const showSomfy = data.env.somfyConfigured;
@@ -82,22 +79,6 @@ export function SystemsTab({
   const [daikinExchangeInput, setDaikinExchangeInput] = useState('');
   const [exchangingDaikin, setExchangingDaikin] = useState(false);
   const [syncingXSense, setSyncingXSense] = useState(false);
-  const [syncingXiaomi, setSyncingXiaomi] = useState(false);
-  const [disconnectingXiaomi, setDisconnectingXiaomi] = useState(false);
-  const [showXiaomiAuthBox, setShowXiaomiAuthBox] = useState(false);
-  const [xiaomiQrData, setXiaomiQrData] = useState<{
-    qrImageUrl: string;
-    loginUrl: string;
-    qrStateToken: string;
-  } | null>(null);
-  const [xiaomiStartingQr, setXiaomiStartingQr] = useState(false);
-  const [xiaomiUsername, setXiaomiUsername] = useState('');
-  const [xiaomiPassword, setXiaomiPassword] = useState('');
-  const [xiaomiRegion, setXiaomiRegion] = useState(data.env.xiaomiRegion || 'de');
-  const [xiaomiLoggingIn, setXiaomiLoggingIn] = useState(false);
-  const [xiaomi2faToken, setXiaomi2faToken] = useState<string | null>(null);
-  const [xiaomi2faCode, setXiaomi2faCode] = useState('');
-  const [xiaomiVerifying2fa, setXiaomiVerifying2fa] = useState(false);
   const [syncingGoogle, setSyncingGoogle] = useState(false);
   const [disconnectingGoogle, setDisconnectingGoogle] = useState(false);
   const [selectedGoogleMode, setSelectedGoogleMode] = useState<GoogleHomeMode>(
@@ -111,6 +92,36 @@ export function SystemsTab({
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncMessage, setSyncMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const {
+    syncingXiaomi,
+    disconnectingXiaomi,
+    showXiaomiAuthBox,
+    setShowXiaomiAuthBox,
+    xiaomiQrData,
+    setXiaomiQrData,
+    xiaomiStartingQr,
+    xiaomiUsername,
+    setXiaomiUsername,
+    xiaomiPassword,
+    setXiaomiPassword,
+    xiaomiRegion,
+    setXiaomiRegion,
+    xiaomiLoggingIn,
+    xiaomi2faToken,
+    xiaomi2faCode,
+    setXiaomi2faCode,
+    xiaomiVerifying2fa,
+    handleStartXiaomiQr,
+    handleXiaomiCredentialLogin,
+    handleXiaomiVerify2fa,
+    handleSyncXiaomi,
+    handleDisconnectXiaomi,
+  } = useXiaomiAuth({
+    defaultRegion: data.env.xiaomiRegion || 'de',
+    onRefresh,
+    setSyncMessage,
+  });
+
   const systemCounts = useMemo(() => {
     const counts = Object.fromEntries(VENDOR_IDS.map((id) => [id, 0])) as Record<VendorId, number>;
     for (const dev of data.devices) {
@@ -120,57 +131,6 @@ export function SystemsTab({
     }
     return counts;
   }, [data.devices]);
-
-  useEffect(() => {
-    if (!xiaomiQrData) return;
-    let active = true;
-    const intervalId = setInterval(async () => {
-      if (!active) return;
-      try {
-        const res = await fetch('/api/vendors/xiaomi/auth/qr/poll', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ qrStateToken: xiaomiQrData.qrStateToken }),
-        });
-        const json = (await res.json()) as {
-          status?: string;
-          message?: string;
-          error?: string;
-        };
-        if (!active) return;
-        if (!res.ok) {
-          setXiaomiQrData(null);
-          setSyncMessage({
-            ok: false,
-            text: json.error || t('systems.errXiaomiQrScan'),
-          });
-          return;
-        }
-        if (json.status === 'expired') {
-          setXiaomiQrData(null);
-          setSyncMessage({
-            ok: false,
-            text: json.message || t('systems.errXiaomiQrExpired'),
-          });
-        } else if (json.status === 'connected') {
-          setXiaomiQrData(null);
-          setShowXiaomiAuthBox(false);
-          setSyncMessage({
-            ok: true,
-            text: json.message || t('systems.okXiaomiQrConnected'),
-          });
-          await onRefresh();
-        }
-      } catch {
-        // Continuer la tentative au cycle suivant
-      }
-    }, 2500);
-
-    return () => {
-      active = false;
-      clearInterval(intervalId);
-    };
-  }, [xiaomiQrData, onRefresh, t]);
 
   async function handleSyncTuya() {
     setSyncingTuya(true);
@@ -396,172 +356,6 @@ export function SystemsTab({
     }
   }
 
-  async function handleStartXiaomiQr() {
-    setXiaomiStartingQr(true);
-    setSyncMessage(null);
-    setXiaomi2faToken(null);
-    try {
-      const res = await fetch('/api/vendors/xiaomi/auth/qr/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ region: xiaomiRegion }),
-      });
-      const json = (await res.json()) as {
-        qrImageUrl?: string;
-        loginUrl?: string;
-        qrStateToken?: string;
-        error?: string;
-      };
-      if (!res.ok || !json.qrImageUrl || !json.qrStateToken) {
-        throw new Error(json.error || t('systems.errXiaomiQrStart'));
-      }
-      setXiaomiQrData({
-        qrImageUrl: json.qrImageUrl,
-        loginUrl: json.loginUrl ?? json.qrImageUrl,
-        qrStateToken: json.qrStateToken,
-      });
-      setShowXiaomiAuthBox(true);
-    } catch (err) {
-      setSyncMessage({
-        ok: false,
-        text: err instanceof Error ? err.message : t('systems.errXiaomiQrStart'),
-      });
-    } finally {
-      setXiaomiStartingQr(false);
-    }
-  }
-
-  async function handleXiaomiCredentialLogin() {
-    setXiaomiLoggingIn(true);
-    setSyncMessage(null);
-    setXiaomiQrData(null);
-    try {
-      const res = await fetch('/api/vendors/xiaomi/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...(xiaomiUsername.trim() ? { username: xiaomiUsername.trim() } : {}),
-          ...(xiaomiPassword ? { password: xiaomiPassword } : {}),
-          region: xiaomiRegion,
-        }),
-      });
-      const json = (await res.json()) as {
-        status?: string;
-        verifyStateToken?: string;
-        message?: string;
-        error?: string;
-      };
-      if (!res.ok) throw new Error(json.error || t('systems.errXiaomiLogin'));
-      if (json.status === 'requires_2fa' && json.verifyStateToken) {
-        setXiaomi2faToken(json.verifyStateToken);
-        setShowXiaomiAuthBox(true);
-        setSyncMessage({
-          ok: true,
-          text: json.message || t('systems.okXiaomi2faRequired'),
-        });
-        return;
-      }
-      setXiaomi2faToken(null);
-      setShowXiaomiAuthBox(false);
-      setXiaomiPassword('');
-      setSyncMessage({
-        ok: true,
-        text: json.message || t('systems.okXiaomiConnected'),
-      });
-      await onRefresh();
-    } catch (err) {
-      setSyncMessage({
-        ok: false,
-        text: err instanceof Error ? err.message : t('systems.errXiaomiLogin'),
-      });
-    } finally {
-      setXiaomiLoggingIn(false);
-    }
-  }
-
-  async function handleXiaomiVerify2fa() {
-    if (!xiaomi2faToken || !xiaomi2faCode.trim()) return;
-    setXiaomiVerifying2fa(true);
-    setSyncMessage(null);
-    try {
-      const res = await fetch('/api/vendors/xiaomi/auth/verify-2fa', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          verifyStateToken: xiaomi2faToken,
-          code: xiaomi2faCode.trim(),
-        }),
-      });
-      const json = (await res.json()) as { message?: string; error?: string };
-      if (!res.ok) throw new Error(json.error || t('systems.errXiaomi2faInvalid'));
-      setXiaomi2faToken(null);
-      setXiaomi2faCode('');
-      setShowXiaomiAuthBox(false);
-      setSyncMessage({
-        ok: true,
-        text: json.message || t('systems.okXiaomiConnected'),
-      });
-      await onRefresh();
-    } catch (err) {
-      setSyncMessage({
-        ok: false,
-        text: err instanceof Error ? err.message : t('systems.errXiaomi2faInvalid'),
-      });
-    } finally {
-      setXiaomiVerifying2fa(false);
-    }
-  }
-
-  async function handleSyncXiaomi() {
-    setSyncingXiaomi(true);
-    setSyncMessage(null);
-    try {
-      const res = await fetch('/api/vendors/xiaomi/sync', { method: 'POST' });
-      const json = (await res.json()) as { message?: string; error?: string };
-      if (!res.ok) {
-        throw new Error(json.error || t('systems.errSync', { vendor: 'Xiaomi Home' }));
-      }
-      setSyncMessage({
-        ok: true,
-        text: json.message || t('systems.okSync', { vendor: 'Xiaomi Home' }),
-      });
-      await onRefresh();
-    } catch (err) {
-      setSyncMessage({
-        ok: false,
-        text:
-          err instanceof Error ? err.message : t('systems.errVendor', { vendor: 'Xiaomi Home' }),
-      });
-    } finally {
-      setSyncingXiaomi(false);
-    }
-  }
-
-  async function handleDisconnectXiaomi() {
-    setDisconnectingXiaomi(true);
-    setSyncMessage(null);
-    try {
-      const res = await fetch('/api/vendors/xiaomi/disconnect', { method: 'POST' });
-      const json = (await res.json()) as { error?: string };
-      if (!res.ok) {
-        throw new Error(json.error || t('systems.errDisconnect', { vendor: 'Xiaomi Home' }));
-      }
-      setXiaomiQrData(null);
-      setXiaomi2faToken(null);
-      setSyncMessage({ ok: true, text: t('systems.okDisconnect', { vendor: 'Xiaomi Home' }) });
-      await onRefresh();
-    } catch (err) {
-      setSyncMessage({
-        ok: false,
-        text:
-          err instanceof Error
-            ? err.message
-            : t('systems.errDisconnectGeneric', { vendor: 'Xiaomi Home' }),
-      });
-    } finally {
-      setDisconnectingXiaomi(false);
-    }
-  }
 
   async function handleSyncGoogleHome() {
     setSyncingGoogle(true);
@@ -1006,316 +800,34 @@ export function SystemsTab({
 
       {/* Synchronisation Multi-Vendors */}
       <div className={syncGridClass}>
-        {/* Tuya Cloud */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col justify-between gap-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${VENDOR_REGISTRY.tuya.badgeClass}`}
-                >
-                  {VENDOR_REGISTRY.tuya.label}
-                </span>
-                <span className="text-xs text-slate-400">
-                  {t('common.devicesCount', { count: tuyaVendor?.devicesCount ?? systemCounts.tuya })}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${data.env.tuyaConfigured || data.env.mode === 'demo'
-                    ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'bg-slate-800 text-slate-400'
-                    }`}
-                >
-                  {data.env.mode === 'demo'
-                    ? t('common.demoMode')
-                    : data.env.tuyaConfigured
-                      ? `${t('common.connected')} (${data.env.tuyaRegion.toUpperCase()})`
-                      : t('common.notConfigured')}
-                </span>
-              </div>
-              <p className="text-xs text-slate-400 mt-2">
-                {VENDOR_REGISTRY.tuya.description}. {t('systems.tuyaDesc')}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <span className="text-[11px] text-slate-500">
-              {tuyaVendor?.lastSyncedAt
-                ? t('common.syncedAt', {
-                  date: new Date(tuyaVendor.lastSyncedAt).toLocaleString(intlLocale),
-                })
-                : t('common.noRecentSync')}
-            </span>
-            <button
-              type="button"
-              onClick={handleSyncTuya}
-              disabled={syncingTuya}
-              className="flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-white transition"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncingTuya ? 'animate-spin' : ''}`} />
-              {syncingTuya ? t('common.syncing') : t('systems.syncTuyaBtn')}
-            </button>
-          </div>
-        </div>
-
-        {/* TP-Link Kasa Cloud (masqué si non configuré) */}
-        {showKasa && (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col justify-between gap-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="w-full">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${VENDOR_REGISTRY.kasa.badgeClass}`}
-                  >
-                    {VENDOR_REGISTRY.kasa.label}
-                  </span>
-                  <span className="text-xs text-slate-400">
-                    {t('common.devicesCount', { count: kasaVendor?.devicesCount ?? systemCounts.kasa })}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${data.env.kasaConfigured || data.env.mode === 'demo'
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-slate-800 text-slate-400'
-                      }`}
-                  >
-                    {data.env.mode === 'demo'
-                      ? t('common.demoMode')
-                      : data.env.kasaConfigured
-                        ? `${t('common.connected')} (${data.env.kasaRegion.toUpperCase()})`
-                        : t('common.notConfigured')}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400 mt-2">
-                  {VENDOR_REGISTRY.kasa.description}. {t('systems.kasaDesc')}
-                </p>
-                {kasaVendor?.lastError && (
-                  <p className="text-[11px] text-amber-300 mt-1.5">{kasaVendor.lastError}</p>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-slate-500">
-                {kasaVendor?.lastSyncedAt
-                  ? t('common.syncedAt', {
-                    date: new Date(kasaVendor.lastSyncedAt).toLocaleString(intlLocale),
-                  })
-                  : data.env.mode === 'live' && !data.env.kasaConfigured
-                    ? t('systems.kasaMissingEnv')
-                    : t('common.cloudZeroCmd')}
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                {onOpenKasaGuide && (
-                  <button
-                    type="button"
-                    onClick={onOpenKasaGuide}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 px-3 py-2 text-xs text-slate-300 hover:text-white transition"
-                    title={t('common.setupGuideBtn')}
-                  >
-                    <BookOpen className="h-3.5 w-3.5 text-teal-400" />
-                    {t('common.setupGuideBtn')}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleSyncKasa}
-                  disabled={syncingKasa}
-                  className="flex items-center gap-2 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-white transition"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${syncingKasa ? 'animate-spin' : ''}`} />
-                  {syncingKasa ? t('common.syncing') : t('systems.syncKasaBtn')}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Siemens Home Connect (masqué si non configuré) */}
-        {showHomeConnect && (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col justify-between gap-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="w-full">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${VENDOR_REGISTRY.home_connect.badgeClass}`}
-                    >
-                      {VENDOR_REGISTRY.home_connect.label}
-                    </span>
-                    <span className="text-xs text-slate-400">
-                      {t('common.devicesCount', {
-                        count: hcVendor?.devicesCount ?? systemCounts.home_connect,
-                      })}
-                    </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${isHcConnected || data.env.mode === 'demo'
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-slate-800 text-slate-400'
-                        }`}
-                    >
-                      {data.env.mode === 'demo'
-                        ? t('common.demoMode')
-                        : isHcConnected
-                          ? `${t('common.connected')} (${hcModeEnvLabel})`
-                          : t('common.readyOAuth')}
-                    </span>
-                  </div>
-
-                  {!isHcConnected && data.env.mode === 'live' && (
-                    <select
-                      value={selectedHomeConnectEnv}
-                      onChange={(e) => setSelectedHomeConnectEnv(e.target.value as HomeConnectEnv)}
-                      aria-label={t('systems.hcEnvAria')}
-                      className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200 focus:border-cyan-500 focus:outline-none"
-                    >
-                      <option value="prod">{t('systems.hcEnvProd')}</option>
-                      <option value="simulator">{t('systems.hcEnvSim')}</option>
-                      <option value="cn">{t('systems.hcEnvCn')}</option>
-                    </select>
-                  )}
-                </div>
-
-                <p className="text-xs text-slate-400 mt-2">
-                  {VENDOR_REGISTRY.home_connect.description}. {t('systems.hcDesc')}
-                </p>
-
-                {hcVendor?.lastError && (
-                  <p className="text-[11px] text-amber-300 mt-1.5">{hcVendor.lastError}</p>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-slate-500">
-                {hcVendor?.lastSyncedAt
-                  ? t('common.syncedAt', {
-                    date: new Date(hcVendor.lastSyncedAt).toLocaleString(intlLocale),
-                  })
-                  : t('systems.hcFooterDefault')}
-              </span>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {onOpenHomeConnectGuide && (
-                  <button
-                    type="button"
-                    onClick={onOpenHomeConnectGuide}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 px-3 py-2 text-xs text-slate-300 hover:text-white transition"
-                    title={t('common.setupGuideBtn')}
-                  >
-                    <BookOpen className="h-3.5 w-3.5 text-cyan-400" />
-                    {t('common.setupGuideBtn')}
-                  </button>
-                )}
-
-                {data.env.mode === 'live' && !isHcConnected ? (
-                  <a
-                    href={`/api/vendors/home-connect/oauth/start?env=${selectedHomeConnectEnv}&returnTab=systems`}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 px-3.5 py-2 text-xs font-medium text-white transition"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    {t('systems.hcConnectBtn', { env: selectedHomeConnectEnv.toUpperCase() })}
-                  </a>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleSyncHomeConnect}
-                      disabled={syncingHomeConnect || disconnectingHomeConnect}
-                      className="inline-flex items-center gap-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-white transition"
-                    >
-                      <RefreshCw
-                        className={`h-3.5 w-3.5 ${syncingHomeConnect ? 'animate-spin' : ''}`}
-                      />
-                      {syncingHomeConnect ? t('common.syncing') : t('systems.syncHcBtn')}
-                    </button>
-                    {data.env.mode === 'live' && isHcConnected && (
-                      <button
-                        type="button"
-                        onClick={handleDisconnectHomeConnect}
-                        disabled={disconnectingHomeConnect || syncingHomeConnect}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 disabled:opacity-50 px-3 py-2 text-xs text-slate-300 transition"
-                      >
-                        {t('common.disconnect')}
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Somfy Cloud (masqué si non configuré) */}
-        {showSomfy && (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col justify-between gap-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${VENDOR_REGISTRY.somfy.badgeClass}`}
-                  >
-                    {VENDOR_REGISTRY.somfy.label}
-                  </span>
-                  <span className="text-xs text-slate-400">
-                    {t('common.devicesCount', {
-                      count: somfyVendor?.devicesCount ?? systemCounts.somfy,
-                    })}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${data.env.somfyConfigured || data.env.mode === 'demo'
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-slate-800 text-slate-400'
-                      }`}
-                  >
-                    {data.env.mode === 'demo'
-                      ? t('common.demoMode')
-                      : data.env.somfyConfigured
-                        ? t('rooms.somfyReady', { region: data.env.somfyRegion.toUpperCase() })
-                        : t('common.notConfigured')}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400 mt-2">
-                  {t('systems.somfyDesc')}
-                </p>
-                {somfyVendor?.lastError && (
-                  <p className="text-[11px] text-amber-300 mt-1">{somfyVendor.lastError}</p>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-slate-500">
-                {somfyVendor?.lastSyncedAt
-                  ? t('common.syncedAt', {
-                    date: new Date(somfyVendor.lastSyncedAt).toLocaleString(intlLocale),
-                  })
-                  : t('common.cloudZeroCmd')}
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                {onOpenSomfyGuide && (
-                  <button
-                    type="button"
-                    onClick={onOpenSomfyGuide}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 px-3 py-2 text-xs text-slate-300 hover:text-white transition"
-                    title={t('common.setupGuideBtn')}
-                  >
-                    <BookOpen className="h-3.5 w-3.5 text-amber-400" />
-                    {t('common.setupGuideBtn')}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleSyncSomfy}
-                  disabled={syncingSomfy}
-                  className="flex items-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-white transition"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${syncingSomfy ? 'animate-spin' : ''}`} />
-                  {syncingSomfy ? t('common.syncing') : t('systems.syncSomfyBtn')}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <PrimaryCloudVendorCards
+          env={data.env}
+          systemCounts={systemCounts}
+          tuyaVendor={tuyaVendor}
+          kasaVendor={kasaVendor}
+          hcVendor={hcVendor}
+          somfyVendor={somfyVendor}
+          showKasa={showKasa}
+          showHomeConnect={showHomeConnect}
+          showSomfy={showSomfy}
+          isHcConnected={isHcConnected}
+          hcModeEnvLabel={hcModeEnvLabel}
+          selectedHomeConnectEnv={selectedHomeConnectEnv}
+          onSelectHomeConnectEnv={setSelectedHomeConnectEnv}
+          syncingTuya={syncingTuya}
+          onSyncTuya={() => void handleSyncTuya()}
+          syncingKasa={syncingKasa}
+          onSyncKasa={() => void handleSyncKasa()}
+          syncingHomeConnect={syncingHomeConnect}
+          disconnectingHomeConnect={disconnectingHomeConnect}
+          onSyncHomeConnect={() => void handleSyncHomeConnect()}
+          onDisconnectHomeConnect={() => void handleDisconnectHomeConnect()}
+          syncingSomfy={syncingSomfy}
+          onSyncSomfy={() => void handleSyncSomfy()}
+          onOpenKasaGuide={onOpenKasaGuide}
+          onOpenHomeConnectGuide={onOpenHomeConnectGuide}
+          onOpenSomfyGuide={onOpenSomfyGuide}
+        />
 
         {/* Daikin Onecta Cloud (masqué si non configuré) */}
         {showDaikin && (
@@ -1340,72 +852,14 @@ export function SystemsTab({
 
         {/* X-Sense Home Security */}
         {showXSense && (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col justify-between gap-4">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${VENDOR_REGISTRY.xsense.badgeClass}`}
-                >
-                  {VENDOR_REGISTRY.xsense.label}
-                </span>
-                <span className="text-xs text-slate-400">
-                  {t('common.devicesCount', {
-                    count: xsenseVendor?.devicesCount ?? systemCounts.xsense,
-                  })}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${data.env.mode === 'demo' || xsenseVendor?.connected || data.env.xsenseConfigured
-                    ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'bg-slate-800 text-slate-400'
-                    }`}
-                >
-                  {data.env.mode === 'demo'
-                    ? t('common.demoMode')
-                    : xsenseVendor?.connected || data.env.xsenseConfigured
-                      ? t('systems.xsenseActive')
-                      : t('common.notConfigured')}
-                </span>
-              </div>
-              <p className="text-xs text-slate-400 mt-1.5">
-                {t('systems.xsenseDesc')}
-              </p>
-              {xsenseVendor?.lastError && (
-                <p className="text-[11px] text-amber-300 mt-1">{xsenseVendor.lastError}</p>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-slate-500">
-                {xsenseVendor?.lastSyncedAt
-                  ? t('common.syncedAt', {
-                    date: new Date(xsenseVendor.lastSyncedAt).toLocaleString(intlLocale),
-                  })
-                  : t('systems.xsenseFooterDefault')}
-              </span>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {onOpenXSenseGuide && (
-                  <button
-                    type="button"
-                    onClick={onOpenXSenseGuide}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 px-3 py-2 text-xs text-slate-300 hover:text-white transition"
-                  >
-                    <BookOpen className="h-3.5 w-3.5 text-rose-400" />
-                    {t('common.setupGuideBtn')}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void handleSyncXSense()}
-                  disabled={syncingXSense}
-                  className="inline-flex items-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-white transition"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${syncingXSense ? 'animate-spin' : ''}`} />
-                  {syncingXSense ? t('common.syncing') : t('systems.syncXSenseBtn')}
-                </button>
-              </div>
-            </div>
-          </div>
+          <XSenseVendorCard
+            env={data.env}
+            summary={xsenseVendor}
+            devicesCount={systemCounts.xsense}
+            syncing={syncingXSense}
+            onSync={() => void handleSyncXSense()}
+            onOpenGuide={onOpenXSenseGuide}
+          />
         )}
 
         {/* Xiaomi Home (Mi Cloud : QR Code ou compte .env + 2FA) */}

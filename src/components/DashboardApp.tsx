@@ -585,10 +585,16 @@ export function DashboardApp({
     badge?: number;
   };
 
-  const tabGroups: Array<{ id: string; label: string; tabs: NavTabItem[] }> = [
+  const tabGroups: Array<{
+    id: string;
+    label: string;
+    badgeTone: 'amber' | 'emerald';
+    tabs: NavTabItem[];
+  }> = [
     {
       id: 'monitoring',
       label: t('nav.groupMonitoring'),
+      badgeTone: 'amber',
       tabs: [
         { id: 'overview', label: t('nav.overview'), icon: LayoutGrid },
         {
@@ -615,6 +621,7 @@ export function DashboardApp({
     {
       id: 'equipment',
       label: t('nav.groupEquipment'),
+      badgeTone: 'amber',
       tabs: [
         {
           id: 'covers',
@@ -639,6 +646,7 @@ export function DashboardApp({
     {
       id: 'management',
       label: t('nav.groupManagement'),
+      badgeTone: 'emerald',
       tabs: [
         {
           id: 'devices',
@@ -914,7 +922,13 @@ export function DashboardApp({
                     <Icon className="h-3.5 w-3.5" />
                     {tab.label}
                     {tab.badge !== undefined && tab.badge > 0 && (
-                      <span className="rounded-full bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-amber-300">
+                      <span
+                        className={
+                          group.badgeTone === 'emerald'
+                            ? 'rounded-full bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300'
+                            : 'rounded-full bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-amber-300'
+                        }
+                      >
                         {tab.badge}
                       </span>
                     )}

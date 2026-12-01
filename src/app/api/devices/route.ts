@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { localizedApiError } from '@/lib/api-i18n';
 import { createManualDevice, deleteDevice, deleteDevices, updateDevice } from '@/lib/data-service';
 import { apiErrorResponse, requireApiAuth } from '@/lib/http-utils';
 import { asRecord } from '@/lib/utils';
@@ -39,7 +40,7 @@ function validateBoundedString(
 }
 
 export async function POST(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
@@ -115,19 +116,19 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
     const rawBody = await request.json();
     const body = asRecord(rawBody);
     if (!body) {
-      return NextResponse.json({ error: 'Corps JSON invalide.' }, { status: 400 });
+      return localizedApiError(request, 'api.invalidPayload', 400);
     }
 
     const id = typeof body.id === 'string' ? body.id.trim() : '';
     if (!id) {
-      return NextResponse.json({ error: 'Identifiant appareil requis' }, { status: 400 });
+      return localizedApiError(request, 'api.invalidId', 400);
     }
 
     const updates: Parameters<typeof updateDevice>[1] = {};
@@ -262,7 +263,7 @@ export async function PATCH(request: Request) {
 
     const updated = await updateDevice(id, updates);
     if (!updated) {
-      return NextResponse.json({ error: 'Appareil introuvable' }, { status: 404 });
+      return localizedApiError(request, 'api.deviceNotFound', 404);
     }
 
     return NextResponse.json({ device: updated });
@@ -272,7 +273,7 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
@@ -280,11 +281,11 @@ export async function DELETE(request: Request) {
     const id = searchParams.get('id')?.trim() ?? '';
     if (id) {
       if (id.length > 160) {
-        return NextResponse.json({ error: 'Identifiant appareil invalide.' }, { status: 400 });
+        return localizedApiError(request, 'api.invalidId', 400);
       }
       const deleted = await deleteDevice(id);
       if (!deleted) {
-        return NextResponse.json({ error: 'Appareil introuvable.' }, { status: 404 });
+        return localizedApiError(request, 'api.deviceNotFound', 404);
       }
       return NextResponse.json({ ok: true, deletedCount: 1 });
     }
