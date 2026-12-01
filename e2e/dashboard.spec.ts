@@ -72,6 +72,10 @@ test.describe('Home Cockpit Dashboard (Demo Mode)', () => {
     if (await openingsBadge.isVisible()) {
       await expect(openingsBadge).toHaveClass(/text-amber-300/);
     }
+
+    const footer = page.locator('footer');
+    await expect(footer).toBeVisible();
+    await expect(footer).toContainText(/v0\.1\.0/);
   });
 
   test('navigates across updated Lot 1-3 tabs and triggers Systems Sync all', async ({ page }) => {

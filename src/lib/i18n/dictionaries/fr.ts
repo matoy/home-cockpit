@@ -1400,6 +1400,7 @@ export const fr = {
   'api.backupFileTooLarge': 'L’archive dépasse la taille maximale autorisée (35 Mo compressés).',
   'api.unknownVendor': 'Fournisseur inconnu.',
   'api.syncFailed': 'Échec de synchronisation.',
+  'footer.buildInfo': 'Version v{version} · Commit {sha} · {date}',
 } as const;
 
 export type TranslationKey = keyof typeof fr;

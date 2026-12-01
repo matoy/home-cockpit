@@ -27,7 +27,9 @@ import {
   HeartPulse,
   ChevronLeft,
   ChevronRight,
+  GitCommitHorizontal,
 } from 'lucide-react';
+import { APP_VERSION_INFO } from '@/lib/app-version';
 import { OverviewTab } from './OverviewTab';
 import { CustomRangePicker } from './CustomRangePicker';
 import { doesCoverCountInBadge, extractCoverSummary } from '@/lib/covers-utils';
@@ -690,7 +692,7 @@ export function DashboardApp({
   ];
 
   return (
-    <div className="min-h-screen bg-[#090d16] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#090d16] text-slate-100">
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#090d16]/85 backdrop-blur-md">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
@@ -952,7 +954,7 @@ export function DashboardApp({
       </header>
 
       {/* Contenu principal */}
-      <main className="mx-auto max-w-7xl px-4 sm:px-6 py-6 space-y-5">
+      <main className="flex-1 w-full mx-auto max-w-7xl px-4 sm:px-6 py-6 space-y-5">
         {data.env.mode === 'demo' && (
           <AlertBanner
             tone="warning"
@@ -1069,6 +1071,45 @@ export function DashboardApp({
           />
         )}
       </main>
+
+      <footer className="border-t border-slate-800/70 bg-[#090d16]/80">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>
+            {t('header.appTitle')} ·{' '}
+            {data.env.mode === 'live' ? t('common.liveMode') : t('common.demoMode')}
+          </span>
+          {(() => {
+            const buildSummary = t('footer.buildInfo', {
+              version: APP_VERSION_INFO.version,
+              sha: APP_VERSION_INFO.commitSha,
+              date: APP_VERSION_INFO.commitShortDate || '—',
+            });
+            const badgeText = `v${APP_VERSION_INFO.version} · ${APP_VERSION_INFO.commitSha}${
+              APP_VERSION_INFO.commitShortDate ? ` · ${APP_VERSION_INFO.commitShortDate}` : ''
+            }`;
+            return APP_VERSION_INFO.commitUrl ? (
+              <a
+                href={APP_VERSION_INFO.commitUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={buildSummary}
+                className="inline-flex items-center gap-1.5 font-mono text-slate-400 hover:text-indigo-300 transition"
+              >
+                <GitCommitHorizontal className="h-3 w-3 shrink-0" />
+                <span>{badgeText}</span>
+              </a>
+            ) : (
+              <span
+                title={buildSummary}
+                className="inline-flex items-center gap-1.5 font-mono text-slate-400"
+              >
+                <GitCommitHorizontal className="h-3 w-3 shrink-0" />
+                <span>{badgeText}</span>
+              </span>
+            );
+          })()}
+        </div>
+      </footer>
     </div>
   );
 }

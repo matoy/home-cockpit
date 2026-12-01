@@ -1386,4 +1386,5 @@ export const de: Record<TranslationKey, string> = {
   'api.backupFileTooLarge': 'Das Archiv überschreitet die maximal zulässige Größe (35 MB komprimiert).',
   'api.unknownVendor': 'Unbekannter Anbieter.',
   'api.syncFailed': 'Synchronisierung fehlgeschlagen.',
+  'footer.buildInfo': 'Version v{version} · Commit {sha} · {date}',
 };

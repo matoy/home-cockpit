@@ -20,6 +20,26 @@
 
 ---
 
+## Screenshots (Demo Mode)
+
+All screenshots below are captured directly from the built-in zero-config **Demo Mode** (`1440×900`):
+
+![Home Cockpit — Overview (Dark Mode)](docs/screenshots/overview-dark.png)
+
+| Energy & Costs (Linky + Consumption Trend) | Climate (Comfort Zone & Room Curves) |
+| :---: | :---: |
+| ![Energy & Costs](docs/screenshots/energy-dark.png) | ![Climate](docs/screenshots/climate-dark.png) |
+
+| Shutters & Blinds (Per-Device Badge Rule) | kWh Tariffs (HT/TTC & Tempo Simulator) |
+| :---: | :---: |
+| ![Shutters & Blinds](docs/screenshots/covers-dark.png) | ![kWh Tariffs](docs/screenshots/tariffs-dark.png) |
+
+| Overview (Light Theme) |
+| :---: |
+| ![Overview Light Theme](docs/screenshots/overview-light.png) |
+
+---
+
 ## Key Features
 
 - **14 Dedicated Tabs** (with custom calendar & quarter-hour time range picker):

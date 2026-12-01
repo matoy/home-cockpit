@@ -7,6 +7,7 @@ import { useI18n } from '@/components/I18nProvider';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { AlertBanner, Card } from '@/components/ui';
+import { APP_VERSION_INFO } from '@/lib/app-version';
 
 interface AuthProvidersState {
   passwordEnabled: boolean;
@@ -84,7 +85,7 @@ export default function LoginPage() {
   const providerLabel = providers.oidcProviderName || 'SSO';
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#090d16] px-4">
+    <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#090d16] px-4">
       <Card padded={false} className="w-full max-w-md bg-slate-900/80 p-8 shadow-2xl backdrop-blur">
         <div className="mb-6 flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -173,6 +174,18 @@ export default function LoginPage() {
               : t('login.footerNote', { envVar: 'APP_PASSWORD' })}
         </p>
       </Card>
+
+      <p
+        className="text-center font-mono text-[11px] text-slate-500"
+        title={t('footer.buildInfo', {
+          version: APP_VERSION_INFO.version,
+          sha: APP_VERSION_INFO.commitSha,
+          date: APP_VERSION_INFO.commitShortDate || '—',
+        })}
+      >
+        v{APP_VERSION_INFO.version} · {APP_VERSION_INFO.commitSha}
+        {APP_VERSION_INFO.commitShortDate ? ` · ${APP_VERSION_INFO.commitShortDate}` : ''}
+      </p>
     </div>
   );
 }
