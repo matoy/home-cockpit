@@ -6,6 +6,7 @@ import { ThemeProvider } from '@/components/ThemeProvider';
 import {
   LOCALE_COOKIE_NAME,
   detectBrowserLocale,
+  getDictionary,
   normalizeLocale,
   translate,
   type AppLocale,
@@ -57,11 +58,12 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const [locale, theme] = await Promise.all([resolveServerLocale(), resolveServerTheme()]);
+  const initialMessages = getDictionary(locale);
 
   return (
     <html lang={locale} className={theme}>
       <body className="min-h-screen bg-[#090d16] text-slate-100 font-sans antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
-        <I18nProvider initialLocale={locale}>
+        <I18nProvider initialLocale={locale} initialMessages={initialMessages}>
           <ThemeProvider initialTheme={theme}>{children}</ThemeProvider>
         </I18nProvider>
       </body>

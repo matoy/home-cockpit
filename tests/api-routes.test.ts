@@ -104,10 +104,33 @@ describe('API route security & input validation', () => {
     const unauthRes = await dashboardGet(new Request('https://cockpit.local/api/dashboard'));
     expect(unauthRes.status).toBe(401);
 
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00.000Z'));
     mockCookiesMap.set(SESSION_COOKIE_NAME, createSessionToken());
-    const okRes = await dashboardGet(new Request('https://cockpit.local/api/dashboard?range=24h'));
-    expect(okRes.status).toBe(200);
-    expect(okRes.headers.get('cache-control')).toBe('private, no-store');
+    try {
+      const okRes = await dashboardGet(new Request('https://cockpit.local/api/dashboard?range=24h'));
+      expect(okRes.status).toBe(200);
+      expect(okRes.headers.get('cache-control')).toBe('private, no-store');
+      const etag = okRes.headers.get('etag');
+      expect(etag).toMatch(/^W\/"[A-Za-z0-9_-]+"$/);
+      const body = (await okRes.json()) as {
+        automations?: { rules: Array<{ rawPayload: unknown }> };
+      };
+      for (const rule of body.automations?.rules ?? []) {
+        expect(rule.rawPayload).toBeNull();
+      }
+
+      const notModifiedRes = await dashboardGet(
+        new Request('https://cockpit.local/api/dashboard?range=24h', {
+          headers: { 'if-none-match': etag! },
+        })
+      );
+      expect(notModifiedRes.status).toBe(304);
+      expect(notModifiedRes.headers.get('cache-control')).toBe('private, no-store');
+      expect(notModifiedRes.headers.get('etag')).toBe(etag);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('validates manual device CRUD bounds and ignores unknown PATCH properties', async () => {

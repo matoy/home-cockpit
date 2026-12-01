@@ -22,6 +22,7 @@ import {
   deleteDevice,
   deleteRoom,
   deleteTariff,
+  getDashboardData,
   mergeDevices,
   toggleDeviceSystemTag,
   unlinkDeviceVendor,
@@ -323,4 +324,57 @@ describe('PostgreSQL real integration tests', () => {
     expect(mergeRes.mode).toBe('merge');
     expect(mergeRes.warnings.length).toBeGreaterThanOrEqual(0);
   });
+
+  it('creates performance time indexes and aggregates split window + month prefix readings via getDashboardData', async () => {
+    const idxRes = await handle.db.execute(sql`
+      SELECT
+        to_regclass('public.idx_collection_logs_executed_at') IS NOT NULL AS has_logs_idx,
+        to_regclass('public.idx_meter_readings_recorded_at') IS NOT NULL AS has_meter_idx,
+        to_regclass('public.idx_device_events_occurred_at') IS NOT NULL AS has_events_idx
+    `);
+    const idxRow = (Array.isArray(idxRes) ? idxRes[0] : (idxRes as { rows: Array<Record<string, unknown>> }).rows[0]) as Record<string, unknown>;
+    expect(idxRow.has_logs_idx).toBe(true);
+    expect(idxRow.has_meter_idx).toBe(true);
+    expect(idxRow.has_events_idx).toBe(true);
+
+    const dev = await createManualDevice({
+      name: 'Prise Perf SQL',
+      primaryVendor: 'tuya',
+      category: 'power',
+    });
+
+    const baseline24h = await getDashboardData('24h');
+    const baseline30d = await getDashboardData('30d');
+
+    const now = new Date();
+    const recentTs = new Date(now.getTime() - 2 * 3_600_000);
+    const tenDaysAgoTs = new Date(now.getTime() - 10 * 86_400_000);
+    await handle.db.insert(schema.metricReadings).values([
+      {
+        deviceId: dev.id,
+        roomId: dev.roomId,
+        recordedAt: tenDaysAgoTs,
+        powerW: 120,
+        energyKwh: 0.4,
+        energySource: 'integration',
+      },
+      {
+        deviceId: dev.id,
+        roomId: dev.roomId,
+        recordedAt: recentTs,
+        powerW: 250,
+        energyKwh: 0.25,
+        energySource: 'integration',
+      },
+    ]);
+
+    const dash24h = await getDashboardData('24h');
+    expect(dash24h.kpis.periodEnergyKwh - baseline24h.kpis.periodEnergyKwh).toBeCloseTo(0.25, 2);
+    expect(dash24h.automations.rules.every((r) => r.rawPayload === null)).toBe(true);
+
+    const dash30d = await getDashboardData('30d');
+    expect(dash30d.kpis.periodEnergyKwh - baseline30d.kpis.periodEnergyKwh).toBeCloseTo(0.65, 2);
+
+    await deleteDevice(dev.id);
+  }, 15_000);
 });

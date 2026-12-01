@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import {
   Zap,
   Euro,
@@ -15,11 +16,7 @@ import {
 import { hasValidHumidityMeasurement, hasValidTempMeasurement } from '@/lib/device-utils';
 import { useI18n } from '@/components/I18nProvider';
 import { AlertBanner, Button, EmptyState } from '@/components/ui';
-import { extractDaikinSummary } from '@/lib/vendors/daikin-display';
-import { extractHomeConnectSummary } from '@/lib/vendors/home-connect-display';
-import { extractSomfyDisplaySummary } from '@/lib/vendors/somfy-display';
-import { extractXSenseSummary } from '@/lib/vendors/xsense-display';
-import { extractXiaomiSummary } from '@/lib/vendors/xiaomi-display';
+import { buildDeviceVendorSummaryMap } from '@/lib/vendors/device-summaries';
 import { VENDOR_REGISTRY } from '@/lib/vendors/registry';
 import type { ComfortStatus, DashboardPayload, TabId } from '@/types';
 
@@ -40,6 +37,10 @@ const COMFORT_BADGE_CLASSES: Record<ComfortStatus['tone'], string> = {
 export function OverviewTab({ data, onSelectRoom, onNavigateTab }: OverviewTabProps) {
   const { t, locale, intlLocale } = useI18n();
   const { kpis, roomSummaries, range, customFrom, customTo } = data;
+  const deviceSummariesById = useMemo(
+    () => buildDeviceVendorSummaryMap(data.devices, locale),
+    [data.devices, locale]
+  );
   const rangeLabel =
     range === 'custom' && customFrom && customTo
       ? `${new Date(customFrom).toLocaleDateString(intlLocale, { day: '2-digit', month: '2-digit' })} → ${new Date(customTo).toLocaleDateString(intlLocale, { day: '2-digit', month: '2-digit' })}`
@@ -343,11 +344,12 @@ export function OverviewTab({ data, onSelectRoom, onNavigateTab }: OverviewTabPr
                   {rs.devices.length > 0 && (
                     <div className="mt-3 space-y-1.5">
                       {rs.devices.map((dev) => {
-                        const dkSummary = extractDaikinSummary(dev.lastRawStatus, locale);
-                        const hcSummary = extractHomeConnectSummary(dev.lastRawStatus, locale);
-                        const somfySummary = extractSomfyDisplaySummary(dev, locale);
-                        const xsSummary = extractXSenseSummary(dev.lastRawStatus, locale);
-                        const miSummary = extractXiaomiSummary(dev.lastRawStatus, locale);
+                        const summaries = deviceSummariesById.get(dev.id);
+                        const dkSummary = summaries?.dkSummary ?? null;
+                        const hcSummary = summaries?.hcSummary ?? null;
+                        const somfySummary = summaries?.somfySummary ?? null;
+                        const xsSummary = summaries?.xsSummary ?? null;
+                        const miSummary = summaries?.miSummary ?? null;
                         return (
                           <div
                             key={dev.id}

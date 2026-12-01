@@ -433,22 +433,23 @@ export async function runCollection(trigger: 'schedule' | 'manual'): Promise<Col
     const grouped = groupMonitoredDevicesByVendor(allDevices);
     const now = new Date();
 
-    const tuyaRes = tuyaPlugin.collectReadings
-      ? await tuyaPlugin.collectReadings({
-          db,
-          monitoredDevices: grouped.get('tuya') ?? [],
-          now,
-          deadlineMs,
-        })
-      : { devicesCount: 0, readingsInserted: 0, updatedCount: 0 };
-
-    const { results: secondaryResults } = await runSecondaryVendorsCollection({
-      db,
-      grouped,
-      now,
-      deadlineMs,
-      throwIfAllEmptyError: false,
-    });
+    const [tuyaRes, { results: secondaryResults }] = await Promise.all([
+      tuyaPlugin.collectReadings
+        ? tuyaPlugin.collectReadings({
+            db,
+            monitoredDevices: grouped.get('tuya') ?? [],
+            now,
+            deadlineMs,
+          })
+        : Promise.resolve({ devicesCount: 0, readingsInserted: 0, updatedCount: 0 }),
+      runSecondaryVendorsCollection({
+        db,
+        grouped,
+        now,
+        deadlineMs,
+        throwIfAllEmptyError: false,
+      }),
+    ]);
 
     let totalDevices = grouped.get('tuya')?.length ?? 0;
     for (const v of SECONDARY_VENDORS) {

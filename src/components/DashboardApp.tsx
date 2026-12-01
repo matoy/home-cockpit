@@ -136,6 +136,7 @@ export function DashboardApp({
   const [collecting, setCollecting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const etagByQueryRef = useRef<Map<string, string>>(new Map());
 
   useEffect(() => {
     return () => {
@@ -258,15 +259,25 @@ export function DashboardApp({
           params.set('from', customBounds.from);
           params.set('to', customBounds.to);
         }
-        const res = await fetch(`/api/dashboard?${params.toString()}`, {
+        const queryKey = params.toString();
+        const cachedEtag = etagByQueryRef.current.get(queryKey);
+        const res = await fetch(`/api/dashboard?${queryKey}`, {
           cache: 'no-store',
           signal: controller.signal,
+          headers: cachedEtag ? { 'If-None-Match': cachedEtag } : undefined,
         });
         if (res.status === 401) {
           router.push('/login');
           return;
         }
+        if (res.status === 304) {
+          return;
+        }
         if (res.ok) {
+          const nextEtag = res.headers.get('etag');
+          if (nextEtag) {
+            etagByQueryRef.current.set(queryKey, nextEtag);
+          }
           const payload = (await res.json()) as DashboardPayload;
           if (fetchAbortRef.current === controller) {
             setData(payload);

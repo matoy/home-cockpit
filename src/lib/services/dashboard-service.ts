@@ -50,13 +50,21 @@ import type {
   EnvStatus,
   GoogleHomeMode,
   HomeConnectEnv,
+  MetricReadingRecord,
   SystemFilter,
   TimeRange,
   VendorId,
 } from '@/types';
 import type { XiaomiRegion } from '@/lib/vendors/xiaomi-client';
 
+const HALF_HOUR_DOWNSAMPLE_THRESHOLD_HOURS = 7 * 24;
 const HOURLY_DOWNSAMPLE_THRESHOLD_HOURS = 45 * 24;
+
+function extractRawRows(rawResult: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(rawResult)
+    ? (rawResult as Array<Record<string, unknown>>)
+    : ((rawResult as { rows?: Array<Record<string, unknown>> }).rows ?? []);
+}
 
 async function loadMetricReadingsForWindow(
   db: NonNullable<ReturnType<typeof getDb>>,
@@ -64,8 +72,8 @@ async function loadMetricReadingsForWindow(
   startDate: Date,
   endDate: Date,
   effectiveHours: number
-) {
-  if (effectiveHours <= HOURLY_DOWNSAMPLE_THRESHOLD_HOURS) {
+): Promise<MetricReadingRecord[]> {
+  if (effectiveHours <= HALF_HOUR_DOWNSAMPLE_THRESHOLD_HOURS) {
     const rows = await db
       .select()
       .from(metricReadings)
@@ -86,12 +94,17 @@ async function loadMetricReadingsForWindow(
       ? sql`recorded_at >= ${startDate} AND recorded_at <= ${endDate}`
       : sql`recorded_at >= ${startDate}`;
 
+  const bucketExpr =
+    effectiveHours > HOURLY_DOWNSAMPLE_THRESHOLD_HOURS
+      ? sql`date_trunc('hour', recorded_at)`
+      : sql`date_trunc('hour', recorded_at) + CASE WHEN EXTRACT(MINUTE FROM recorded_at) >= 30 THEN INTERVAL '30 minutes' ELSE INTERVAL '0 minutes' END`;
+
   const rawResult = await db.execute(sql`
     SELECT
       MIN(id)::int AS id,
       device_id AS "deviceId",
       room_id AS "roomId",
-      date_trunc('hour', recorded_at) AS "bucketTs",
+      ${bucketExpr} AS "bucketTs",
       AVG(power_w)::real AS "powerW",
       AVG(voltage_v)::real AS "voltageV",
       SUM(energy_kwh)::real AS "energyKwh",
@@ -103,15 +116,11 @@ async function loadMetricReadingsForWindow(
       AVG(cover_open_pct)::real AS "coverOpenPct"
     FROM metric_readings
     WHERE ${dateFilter}
-    GROUP BY device_id, room_id, date_trunc('hour', recorded_at)
+    GROUP BY device_id, room_id, ${bucketExpr}
     ORDER BY "bucketTs" ASC
   `);
 
-  const rows = Array.isArray(rawResult)
-    ? rawResult
-    : ((rawResult as { rows?: Array<Record<string, unknown>> }).rows ?? []);
-
-  return (rows as Array<Record<string, unknown>>).map((r, idx) => ({
+  return extractRawRows(rawResult).map((r, idx) => ({
     id: typeof r.id === 'number' ? r.id : idx + 1,
     deviceId: String(r.deviceId),
     roomId: r.roomId === null || r.roomId === undefined ? null : Number(r.roomId),
@@ -139,6 +148,53 @@ async function loadMetricReadingsForWindow(
         : null,
     coverOpenPct:
       r.coverOpenPct === null || r.coverOpenPct === undefined ? null : Number(r.coverOpenPct),
+  }));
+}
+
+async function loadMonthPrefixEnergyReadings(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  startDate: Date,
+  endDateExclusive: Date
+): Promise<MetricReadingRecord[]> {
+  const bucketExpr = sql`date_trunc('hour', recorded_at) + CASE WHEN EXTRACT(MINUTE FROM recorded_at) >= 30 THEN INTERVAL '30 minutes' ELSE INTERVAL '0 minutes' END`;
+
+  const rawResult = await db.execute(sql`
+    SELECT
+      MIN(id)::int AS id,
+      device_id AS "deviceId",
+      room_id AS "roomId",
+      ${bucketExpr} AS "bucketTs",
+      SUM(energy_kwh)::real AS "energyKwh",
+      MAX(energy_source) AS "energySource"
+    FROM metric_readings
+    WHERE recorded_at >= ${startDate}
+      AND recorded_at < ${endDateExclusive}
+      AND energy_kwh IS NOT NULL
+      AND energy_kwh > 0
+    GROUP BY device_id, room_id, ${bucketExpr}
+    ORDER BY "bucketTs" ASC
+  `);
+
+  return extractRawRows(rawResult).map((r, idx) => ({
+    id: typeof r.id === 'number' ? r.id : -(idx + 1),
+    deviceId: String(r.deviceId),
+    roomId: r.roomId === null || r.roomId === undefined ? null : Number(r.roomId),
+    recordedAt:
+      r.bucketTs instanceof Date
+        ? r.bucketTs.toISOString()
+        : new Date(String(r.bucketTs)).toISOString(),
+    powerW: null,
+    voltageV: null,
+    energyKwh: r.energyKwh === null || r.energyKwh === undefined ? null : Number(r.energyKwh),
+    energySource:
+      r.energySource === 'add_ele' || r.energySource === 'integration'
+        ? (r.energySource as 'add_ele' | 'integration')
+        : null,
+    tempC: null,
+    humidityPct: null,
+    contactOpen: null,
+    coverState: null,
+    coverOpenPct: null,
   }));
 }
 
@@ -207,7 +263,7 @@ export async function getDashboardData(
       meterReadings: state.meterReadings,
       subscribedPowerKva: state.consoApiConfig?.subscribedKva ?? null,
       tariffs: state.tariffs,
-      automations: state.automations,
+      automations: state.automations.map((a) => ({ ...a, rawPayload: null })),
       deviceEvents: state.deviceEvents,
       logs: state.logs,
     });
@@ -220,29 +276,40 @@ export async function getDashboardData(
   const prevStartDate = new Date(startMs - (endMs - startMs));
   const endDate = new Date(endMs);
   const inCurrentMonth = isWindowInCurrentParisMonth(range, endMs, now);
-  let queryStartDate = prevStartDate;
-  let queryEndDate = endDate;
-  let querySpanHours = effectiveHours * 2;
+  const windowStartDate = prevStartDate;
+  const windowEndDate =
+    inCurrentMonth && range === 'custom' ? new Date(Math.max(endMs, now.getTime())) : endDate;
+  const windowSpanHours = Math.max(
+    effectiveHours * 2,
+    (windowEndDate.getTime() - windowStartDate.getTime()) / 3_600_000
+  );
+
+  let currentMonthStartDate: Date | null = null;
   if (inCurrentMonth) {
     const nowParisDateStr = getParisDateAndTime(now).dateStr;
     const currentMonthStartMs = getParisMonthStartMs(
       Number(nowParisDateStr.slice(0, 4)),
       Number(nowParisDateStr.slice(5, 7))
     );
-    queryStartDate = new Date(Math.min(prevStartDate.getTime(), currentMonthStartMs));
-    queryEndDate = range === 'custom' ? new Date(Math.max(endMs, now.getTime())) : endDate;
-    querySpanHours = Math.max(
-      effectiveHours * 2,
-      (queryEndDate.getTime() - queryStartDate.getTime()) / 3_600_000
-    );
+    currentMonthStartDate = new Date(currentMonthStartMs);
   }
+
+  const needsMonthPrefix =
+    currentMonthStartDate !== null &&
+    currentMonthStartDate.getTime() < windowStartDate.getTime();
+  const meterQueryStartDate =
+    currentMonthStartDate !== null && currentMonthStartDate.getTime() < windowStartDate.getTime()
+      ? currentMonthStartDate
+      : windowStartDate;
+  const meterQueryEndDate = windowEndDate;
 
   const [
     roomRows,
     deviceRows,
     linkRows,
     connRows,
-    mappedReadings,
+    windowReadings,
+    monthPrefixReadings,
     meterRows,
     tariffRows,
     automationRows,
@@ -253,17 +320,20 @@ export async function getDashboardData(
     db.select().from(devices).orderBy(asc(devices.name)),
     db.select().from(deviceVendorLinks).orderBy(asc(deviceVendorLinks.id)),
     db.select().from(vendorConnections),
-    loadMetricReadingsForWindow(db, range, queryStartDate, queryEndDate, querySpanHours),
+    loadMetricReadingsForWindow(db, range, windowStartDate, windowEndDate, windowSpanHours),
+    needsMonthPrefix && currentMonthStartDate
+      ? loadMonthPrefixEnergyReadings(db, currentMonthStartDate, windowStartDate)
+      : Promise.resolve<MetricReadingRecord[]>([]),
     db
       .select()
       .from(meterReadings)
       .where(
         range === 'custom'
           ? and(
-              gte(meterReadings.recordedAt, queryStartDate),
-              lte(meterReadings.recordedAt, queryEndDate)
+              gte(meterReadings.recordedAt, meterQueryStartDate),
+              lte(meterReadings.recordedAt, meterQueryEndDate)
             )
-          : gte(meterReadings.recordedAt, queryStartDate)
+          : gte(meterReadings.recordedAt, meterQueryStartDate)
       )
       .orderBy(asc(meterReadings.recordedAt)),
     db.select().from(tariffPeriods).orderBy(asc(tariffPeriods.startDate)),
@@ -284,6 +354,11 @@ export async function getDashboardData(
       .catch(() => []),
     db.select().from(collectionLogs).orderBy(desc(collectionLogs.executedAt)).limit(20),
   ]);
+
+  const mappedReadings =
+    monthPrefixReadings.length > 0
+      ? [...monthPrefixReadings, ...windowReadings]
+      : windowReadings;
 
   const linksByDeviceId = new Map<string, DeviceVendorLinkRecord[]>();
   for (const row of linkRows) {
@@ -377,7 +452,10 @@ export async function getDashboardData(
     meterReadings: meterRows.map(mapDbMeterReading),
     subscribedPowerKva: consoCfg.config.subscribedKva,
     tariffs: normalizeTariffTimeline(tariffRows.map(mapDbTariff)),
-    automations: automationRows.map(mapDbAutomation),
+    automations: automationRows.map((row) => ({
+      ...mapDbAutomation(row),
+      rawPayload: null,
+    })),
     deviceEvents: deviceEventRows.map(mapDbDeviceEvent),
     logs: logRows.map(mapDbLog),
     now,

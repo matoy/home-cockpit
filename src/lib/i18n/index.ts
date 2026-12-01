@@ -1,4 +1,10 @@
-import { DEFAULT_LOCALE, LOCALE_META, type AppLocale } from './types';
+import { DEFAULT_LOCALE, type AppLocale } from './types';
+import {
+  formatDateTime,
+  formatNumber,
+  getIntlLocale,
+  interpolateTranslation,
+} from './client';
 import { fr, type TranslationKey } from './dictionaries/fr';
 import { en } from './dictionaries/en';
 import { es } from './dictionaries/es';
@@ -15,6 +21,7 @@ export {
   normalizeLocale,
   detectBrowserLocale,
 } from './types';
+export { getIntlLocale, formatDateTime, formatNumber };
 
 export const DICTIONARIES: Record<AppLocale, Record<TranslationKey, string>> = {
   en,
@@ -28,10 +35,6 @@ export function getDictionary(locale: AppLocale): Record<TranslationKey, string>
   return DICTIONARIES[locale] ?? DICTIONARIES[DEFAULT_LOCALE];
 }
 
-export function getIntlLocale(locale: AppLocale): string {
-  return (LOCALE_META[locale] ?? LOCALE_META[DEFAULT_LOCALE]).intl;
-}
-
 export function translate(
   locale: AppLocale,
   key: TranslationKey,
@@ -39,34 +42,5 @@ export function translate(
 ): string {
   const dict = getDictionary(locale);
   const template = dict[key] ?? DICTIONARIES[DEFAULT_LOCALE][key] ?? String(key);
-  if (!vars) return template;
-
-  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, token: string) => {
-    if (Object.prototype.hasOwnProperty.call(vars, token)) {
-      return String(vars[token]);
-    }
-    return match;
-  });
-}
-
-export function formatDateTime(
-  locale: AppLocale,
-  value: string | number | Date | null | undefined,
-  options?: Intl.DateTimeFormatOptions
-): string {
-  if (value === null || value === undefined || value === '') return '—';
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return typeof value === 'string' ? value : '—';
-  }
-  return date.toLocaleString(getIntlLocale(locale), options);
-}
-
-export function formatNumber(
-  locale: AppLocale,
-  value: number,
-  options?: Intl.NumberFormatOptions
-): string {
-  if (!Number.isFinite(value)) return '—';
-  return value.toLocaleString(getIntlLocale(locale), options);
+  return interpolateTranslation(template, vars);
 }

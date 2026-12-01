@@ -5,7 +5,7 @@ import {
   LOCALE_META,
   SUPPORTED_LOCALES,
   type AppLocale,
-} from '@/lib/i18n';
+} from '@/lib/i18n/types';
 import { useI18n } from './I18nProvider';
 
 interface LanguageSwitcherProps {

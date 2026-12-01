@@ -142,16 +142,20 @@ export const tariffPeriods = pgTable('tariff_periods', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
-export const collectionLogs = pgTable('collection_logs', {
-  id: serial('id').primaryKey(),
-  executedAt: timestamp('executed_at', { withTimezone: true }).defaultNow().notNull(),
-  trigger: text('trigger').notNull(),
-  devicesCount: integer('devices_count').notNull(),
-  readingsInserted: integer('readings_inserted').notNull(),
-  status: text('status').notNull(),
-  errorMessage: text('error_message'),
-  durationMs: integer('duration_ms'),
-});
+export const collectionLogs = pgTable(
+  'collection_logs',
+  {
+    id: serial('id').primaryKey(),
+    executedAt: timestamp('executed_at', { withTimezone: true }).defaultNow().notNull(),
+    trigger: text('trigger').notNull(),
+    devicesCount: integer('devices_count').notNull(),
+    readingsInserted: integer('readings_inserted').notNull(),
+    status: text('status').notNull(),
+    errorMessage: text('error_message'),
+    durationMs: integer('duration_ms'),
+  },
+  (table) => [index('idx_collection_logs_executed_at').on(table.executedAt)]
+);
 
 export const automations = pgTable('automations', {
   id: text('id').primaryKey(),
@@ -193,6 +197,7 @@ export const meterReadings = pgTable(
       table.recordedAt
     ),
     index('idx_meter_readings_granularity_date').on(table.granularity, table.dateKey),
+    index('idx_meter_readings_recorded_at').on(table.recordedAt),
   ]
 );
 
@@ -221,6 +226,7 @@ export const deviceEvents = pgTable(
     uniqueIndex('idx_device_events_dedup').on(table.dedupKey),
     index('idx_device_events_domain_time').on(table.domain, table.occurredAt),
     index('idx_device_events_device_time').on(table.deviceId, table.occurredAt),
+    index('idx_device_events_occurred_at').on(table.occurredAt),
   ]
 );
 

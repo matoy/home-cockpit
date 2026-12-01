@@ -1,13 +1,9 @@
 'use client';
 
-import type { RefObject } from 'react';
+import { useMemo, type RefObject } from 'react';
 import { Link2, Pencil, Sliders, Trash2, Wifi, WifiOff } from 'lucide-react';
-import { extractDaikinSummary } from '@/lib/vendors/daikin-display';
-import { extractHomeConnectSummary } from '@/lib/vendors/home-connect-display';
+import { buildDeviceVendorSummaryMap } from '@/lib/vendors/device-summaries';
 import { VENDOR_REGISTRY } from '@/lib/vendors/registry';
-import { extractSomfyDisplaySummary } from '@/lib/vendors/somfy-display';
-import { extractXiaomiSummary } from '@/lib/vendors/xiaomi-display';
-import { extractXSenseSummary } from '@/lib/vendors/xsense-display';
 import { useI18n } from '../I18nProvider';
 import type { DashboardPayload, DeviceRecord, DpConfig, EnergyMode } from '@/types';
 
@@ -62,6 +58,10 @@ export function DevicesDesktopTable({
   onUpdateDevice,
 }: DevicesDesktopTableProps) {
   const { t, locale } = useI18n();
+  const deviceSummariesById = useMemo(
+    () => buildDeviceVendorSummaryMap(filteredDevices, locale),
+    [filteredDevices, locale]
+  );
 
   return (
     <div className="hidden lg:block">
@@ -127,7 +127,8 @@ export function DevicesDesktopTable({
             filteredDevices.map((dev) => {
               const isManual = dev.id.startsWith('manual_');
               const isSelected = selectedDeviceIdSet.has(dev.id);
-              const somfyNet = extractSomfyDisplaySummary(dev, locale);
+              const summaries = deviceSummariesById.get(dev.id);
+              const somfyNet = summaries?.somfySummary ?? null;
               const ipLabel = dev.ipAddress || '—';
               const macLabel =
                 dev.macAddress ||
@@ -156,10 +157,10 @@ export function DevicesDesktopTable({
                       ? t('devices.hcMacMissingTitle')
                       : macLabel;
 
-              const hcSummary = extractHomeConnectSummary(dev.lastRawStatus, locale);
-              const dkSummary = extractDaikinSummary(dev.lastRawStatus, locale);
-              const xsSummary = extractXSenseSummary(dev.lastRawStatus, locale);
-              const miSummary = extractXiaomiSummary(dev.lastRawStatus, locale);
+              const hcSummary = summaries?.hcSummary ?? null;
+              const dkSummary = summaries?.dkSummary ?? null;
+              const xsSummary = summaries?.xsSummary ?? null;
+              const miSummary = summaries?.miSummary ?? null;
 
               return (
                 <tr

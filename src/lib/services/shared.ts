@@ -368,6 +368,9 @@ export async function ensureSchemaInitialized(db: AppDatabase): Promise<void> {
             AND to_regclass('public.meter_readings') IS NOT NULL
             AND to_regclass('public.device_events') IS NOT NULL
             AND to_regclass('public.login_rate_limits') IS NOT NULL
+            AND to_regclass('public.idx_collection_logs_executed_at') IS NOT NULL
+            AND to_regclass('public.idx_meter_readings_recorded_at') IS NOT NULL
+            AND to_regclass('public.idx_device_events_occurred_at') IS NOT NULL
             AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'systems')
             AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'ignore_offline_alert')
             AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'invert_cover_badge')
@@ -570,6 +573,9 @@ export async function ensureSchemaInitialized(db: AppDatabase): Promise<void> {
         )
       `);
       await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS "idx_collection_logs_executed_at" ON "collection_logs" ("executed_at")
+      `);
+      await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "automations" (
           "id" text PRIMARY KEY NOT NULL,
           "home_id" text,
@@ -651,6 +657,9 @@ export async function ensureSchemaInitialized(db: AppDatabase): Promise<void> {
         CREATE INDEX IF NOT EXISTS "idx_meter_readings_granularity_date" ON "meter_readings" ("granularity", "date_key")
       `);
       await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS "idx_meter_readings_recorded_at" ON "meter_readings" ("recorded_at")
+      `);
+      await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "device_events" (
           "id" serial PRIMARY KEY NOT NULL,
           "device_id" text NOT NULL REFERENCES "devices"("id") ON DELETE CASCADE,
@@ -677,6 +686,9 @@ export async function ensureSchemaInitialized(db: AppDatabase): Promise<void> {
       `);
       await db.execute(sql`
         CREATE INDEX IF NOT EXISTS "idx_device_events_device_time" ON "device_events" ("device_id", "occurred_at")
+      `);
+      await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS "idx_device_events_occurred_at" ON "device_events" ("occurred_at")
       `);
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "login_rate_limits" (

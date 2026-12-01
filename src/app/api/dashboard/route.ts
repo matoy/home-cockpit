@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getDashboardData } from '@/lib/data-service';
 import { apiErrorResponse, requireApiAuth } from '@/lib/http-utils';
@@ -8,7 +9,7 @@ const VALID_RANGES = new Set<TimeRange>(['24h', '7d', '30d', '365d', 'custom']);
 const VALID_SYSTEMS = new Set<SystemFilter>(['all', ...VENDOR_IDS]);
 
 export async function GET(request: Request) {
-  const authError = await requireApiAuth();
+  const authError = await requireApiAuth(request);
   if (authError) return authError;
 
   try {
@@ -42,8 +43,25 @@ export async function GET(request: Request) {
       hasValidCustom ? toParam : null,
       system
     );
+
+    const etagPayload = JSON.stringify({ ...payload, generatedAt: '' });
+    const etag = `W/"${createHash('sha1').update(etagPayload).digest('base64url')}"`;
+
+    if (request.headers.get('if-none-match') === etag) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          'Cache-Control': 'private, no-store',
+          ETag: etag,
+        },
+      });
+    }
+
     return NextResponse.json(payload, {
-      headers: { 'Cache-Control': 'private, no-store' },
+      headers: {
+        'Cache-Control': 'private, no-store',
+        ETag: etag,
+      },
     });
   } catch (err) {
     return apiErrorResponse('api/dashboard', err, 'Erreur serveur');
