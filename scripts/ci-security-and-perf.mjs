@@ -52,6 +52,12 @@ const SECRET_RULES = [
   },
 ];
 
+function writeSummaryJson(summary) {
+  const outPath = path.join(process.cwd(), '.next', 'ci-check-summary.json');
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+}
+
 function runSecretScan() {
   const raw = execSync('git ls-files', { encoding: 'utf8' });
   const files = raw
@@ -84,10 +90,21 @@ function runSecretScan() {
     for (const f of findings) {
       console.error(`  - ${f}`);
     }
-    process.exit(1);
+    return {
+      ok: false,
+      trackedFilesChecked: files.length,
+      secretFindings: findings.length,
+      findings,
+    };
   }
 
   console.log(`[check:ci] Secret hygiene scan OK (${files.length} tracked files checked).`);
+  return {
+    ok: true,
+    trackedFilesChecked: files.length,
+    secretFindings: 0,
+    findings: [],
+  };
 }
 
 function walkJsFiles(dir, out = []) {
@@ -104,14 +121,24 @@ function walkJsFiles(dir, out = []) {
 }
 
 function runBundleBudgetCheck() {
+  const MAX_TOTAL_BYTES = 6 * 1024 * 1024;
+  const MAX_SINGLE_CHUNK_BYTES = 1.2 * 1024 * 1024;
+
   const chunksDir = path.join(process.cwd(), '.next', 'static', 'chunks');
   if (!fs.existsSync(chunksDir)) {
     console.log('[check:ci] Skipping bundle budget check (.next/static/chunks not found).');
-    return;
+    return {
+      ok: true,
+      skipped: true,
+      totalBytes: 0,
+      maxTotalBytes: MAX_TOTAL_BYTES,
+      chunkCount: 0,
+      maxChunkBytes: 0,
+      maxChunkPath: null,
+      maxSingleChunkBytes: MAX_SINGLE_CHUNK_BYTES,
+      errors: [],
+    };
   }
-
-  const MAX_TOTAL_BYTES = 6 * 1024 * 1024;
-  const MAX_SINGLE_CHUNK_BYTES = 1.2 * 1024 * 1024;
 
   const chunks = walkJsFiles(chunksDir).sort((a, b) => b.size - a.size);
   const totalBytes = chunks.reduce((sum, c) => sum + c.size, 0);
@@ -142,11 +169,41 @@ function runBundleBudgetCheck() {
     for (const e of errors) {
       console.error(`  - ${e}`);
     }
-    process.exit(1);
+    return {
+      ok: false,
+      skipped: false,
+      totalBytes,
+      maxTotalBytes: MAX_TOTAL_BYTES,
+      chunkCount: chunks.length,
+      maxChunkBytes: maxChunk?.size ?? 0,
+      maxChunkPath: maxChunk?.path ?? null,
+      maxSingleChunkBytes: MAX_SINGLE_CHUNK_BYTES,
+      errors,
+    };
   }
 
   console.log('[check:ci] Bundle budget check OK.');
+  return {
+    ok: true,
+    skipped: false,
+    totalBytes,
+    maxTotalBytes: MAX_TOTAL_BYTES,
+    chunkCount: chunks.length,
+    maxChunkBytes: maxChunk?.size ?? 0,
+    maxChunkPath: maxChunk?.path ?? null,
+    maxSingleChunkBytes: MAX_SINGLE_CHUNK_BYTES,
+    errors: [],
+  };
 }
 
-runSecretScan();
-runBundleBudgetCheck();
+const secretScan = runSecretScan();
+if (!secretScan.ok) {
+  writeSummaryJson({ secretScan, bundle: null });
+  process.exit(1);
+}
+
+const bundle = runBundleBudgetCheck();
+writeSummaryJson({ secretScan, bundle });
+if (!bundle.ok) {
+  process.exit(1);
+}

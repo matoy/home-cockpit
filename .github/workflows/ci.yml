@@ -31,12 +31,15 @@ jobs:
         run: npm ci
 
       - name: Run TypeScript typecheck
+        id: typecheck
         run: npm run typecheck
 
       - name: Run ESLint
+        id: lint
         run: npm run lint
 
       - name: Run Vitest suite with coverage
+        id: coverage
         run: npm run test:coverage
 
       - name: Upload coverage summary
@@ -47,9 +50,11 @@ jobs:
           retention-days: 1
 
       - name: Build Next.js production bundle
+        id: build
         run: npm run build
 
       - name: Run security secret-hygiene & bundle budget checks
+        id: check-ci
         run: npm run check:ci
 
       - name: Cache Playwright browsers
@@ -63,13 +68,29 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run Playwright E2E tests
+        id: e2e
         run: npm run test:e2e
 
       - name: Security vulnerability audit (all dependencies, high/critical)
+        id: audit-all
         run: npm audit --audit-level=high
 
       - name: Security vulnerability audit (production runtime, moderate+)
+        id: audit-prod
         run: npm audit --omit=dev --audit-level=moderate
+
+      - name: Publish CI quality report to Job Summary
+        if: always()
+        env:
+          STEP_TYPECHECK: ${{ steps.typecheck.outcome }}
+          STEP_LINT: ${{ steps.lint.outcome }}
+          STEP_COVERAGE: ${{ steps.coverage.outcome }}
+          STEP_BUILD: ${{ steps.build.outcome }}
+          STEP_CHECK_CI: ${{ steps.check-ci.outcome }}
+          STEP_E2E: ${{ steps.e2e.outcome }}
+          STEP_AUDIT_ALL: ${{ steps.audit-all.outcome }}
+          STEP_AUDIT_PROD: ${{ steps.audit-prod.outcome }}
+        run: node scripts/write-ci-summary.mjs --mode=quality
 
   postgres-integration:
     runs-on: ubuntu-latest
@@ -102,11 +123,13 @@ jobs:
         run: npm ci
 
       - name: Run PostgreSQL integration suite
+        id: pg-vitest
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/home_cockpit
         run: npx vitest run tests/postgres-integration.test.ts
 
       - name: Build Next.js production bundle
+        id: pg-build
         run: npm run build
 
       - name: Cache Playwright browsers
@@ -119,9 +142,18 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run Playwright E2E against real PostgreSQL
+        id: pg-e2e
         env:
           E2E_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/home_cockpit
         run: npm run test:e2e:postgres
+
+      - name: Publish PostgreSQL integration report to Job Summary
+        if: always()
+        env:
+          STEP_PG_VITEST: ${{ steps.pg-vitest.outcome }}
+          STEP_PG_BUILD: ${{ steps.pg-build.outcome }}
+          STEP_PG_E2E: ${{ steps.pg-e2e.outcome }}
+        run: node scripts/write-ci-summary.mjs --mode=postgres
 
   promote-to-main:
     needs: [quality-and-build, postgres-integration]
