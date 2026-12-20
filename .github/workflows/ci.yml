@@ -167,13 +167,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if git fetch origin badges --depth=1 2>/dev/null; then
-            git checkout -B badges FETCH_HEAD
-          else
-            git checkout --orphan badges
+            if git show FETCH_HEAD:coverage.json 2>/dev/null | cmp -s - /tmp/coverage.json; then
+              echo "Coverage badge unchanged; skipping push."
+              exit 0
+            fi
           fi
+          git checkout --orphan badges
           cp /tmp/coverage.json coverage.json
           git add coverage.json
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(ci): update coverage badge"
-            git push origin badges
-          fi
+          git commit -m "chore(ci): update coverage badge"
+          git push --force origin badges
