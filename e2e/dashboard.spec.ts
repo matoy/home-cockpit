@@ -80,11 +80,11 @@ test.describe('Home Cockpit Dashboard (Demo Mode)', () => {
     if (await coversWarningBadge.isVisible()) {
       await expect(coversWarningBadge).toHaveClass(/text-amber-300/);
     }
-    const hvacWarningBadge = nav
+    const hvacActiveBadge = nav
       .getByRole('button', { name: /HVAC & Heat Pumps/ })
-      .locator('[data-badge-tone="amber"]');
-    if (await hvacWarningBadge.isVisible()) {
-      await expect(hvacWarningBadge).toHaveClass(/text-amber-300/);
+      .locator('[data-badge-tone="sky"]');
+    if (await hvacActiveBadge.isVisible()) {
+      await expect(hvacActiveBadge).toHaveClass(/text-sky-300/);
     }
 
     const footer = page.locator('footer');

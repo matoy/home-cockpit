@@ -17,6 +17,12 @@
   /* WCAG 2.1 AA contrast upgrades on dark surfaces */
   --color-slate-500: #8798b0;
   --color-emerald-600: #047857;
+  --color-teal-600: #0f766e;
+  --color-cyan-600: #0e7490;
+  --color-sky-600: #0369a1;
+  --color-amber-600: #b45309;
+  --color-orange-600: #c2410c;
+  --color-lime-600: #4d7c0f;
 }
 
 body {

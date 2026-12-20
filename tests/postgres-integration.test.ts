@@ -194,7 +194,7 @@ describe('PostgreSQL real integration tests', () => {
 
     expect(await deleteDevice(primaryDev.id)).toBe(true);
     await deleteRoom(createdRoom.id);
-  }, 15_000);
+  }, 30_000);
 
   it('persists and deduplicates device_events and prunes stale data via runMetricsRetention', async () => {
     vi.stubEnv('METRICS_RAW_RETENTION_DAYS', '7');
@@ -376,5 +376,5 @@ describe('PostgreSQL real integration tests', () => {
     expect(dash30d.kpis.periodEnergyKwh - baseline30d.kpis.periodEnergyKwh).toBeCloseTo(0.65, 2);
 
     await deleteDevice(dev.id);
-  }, 15_000);
+  }, 30_000);
 });

@@ -542,7 +542,7 @@ export function DashboardApp({
   ];
 
   type NavBadgePill = {
-    tone: 'emerald' | 'amber' | 'rose';
+    tone: 'emerald' | 'sky' | 'amber' | 'rose';
     value: number;
     title: string;
   };
@@ -559,6 +559,7 @@ export function DashboardApp({
     tabId: TabId,
     labels: Partial<{
       count: 'nav.badge.devicesCount' | 'nav.badge.roomsCount' | 'nav.badge.systemsCount' | 'nav.badge.automationsCount';
+      active: 'nav.badge.hvacActive';
       warning:
         | 'nav.badge.healthWarning'
         | 'nav.badge.climateWarning'
@@ -584,6 +585,13 @@ export function DashboardApp({
         tone: 'emerald',
         value: entry.count,
         title: t(labels.count, { count: entry.count }),
+      });
+    }
+    if (entry.active && entry.active > 0 && labels.active) {
+      pills.push({
+        tone: 'sky',
+        value: entry.active,
+        title: t(labels.active, { count: entry.active }),
       });
     }
     if (entry.warning && entry.warning > 0 && labels.warning) {
@@ -661,6 +669,7 @@ export function DashboardApp({
           label: t('nav.hvac'),
           icon: Wind,
           badges: makeTabBadges('hvac', {
+            active: 'nav.badge.hvacActive',
             warning: 'nav.badge.hvacWarning',
           }),
         },
@@ -973,9 +982,11 @@ export function DashboardApp({
                             className={
                               pill.tone === 'emerald'
                                 ? 'rounded-full bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300'
-                                : pill.tone === 'rose'
-                                  ? 'rounded-full bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-rose-300'
-                                  : 'rounded-full bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-amber-300'
+                                : pill.tone === 'sky'
+                                  ? 'rounded-full bg-sky-500/20 border border-sky-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-sky-300'
+                                  : pill.tone === 'rose'
+                                    ? 'rounded-full bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-rose-300'
+                                    : 'rounded-full bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-amber-300'
                             }
                           >
                             {pill.value}

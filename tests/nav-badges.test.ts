@@ -430,7 +430,7 @@ describe('computeNavTabBadges', () => {
     expect(badges.climate).toEqual({ warning: 2, critical: 1 });
     expect(badges.contacts).toEqual({ warning: 1, critical: 1 });
     expect(badges.covers).toEqual({ warning: 2, critical: 1 });
-    expect(badges.hvac).toEqual({ warning: 1 });
+    expect(badges.hvac).toEqual({ active: 1, warning: 1 });
     expect(badges.security).toEqual({ warning: 1, critical: 2 });
     expect(badges.devices).toEqual({ count: 6 });
     expect(badges.rooms).toEqual({ count: 2 });
@@ -473,5 +473,95 @@ describe('computeNavTabBadges', () => {
     const { badges } = computeNavTabBadges(payload, 'en');
     expect(badges.security).toEqual({ warning: undefined, critical: 1 });
     expect(badges.devices).toEqual({ count: 2 });
+  });
+
+  it('separates active (sky) HVAC units from real HVAC warnings (offline / open window)', () => {
+    const payload = makePayload({
+      devices: [
+        makeDevice({
+          id: 'hvac_on_ok',
+          name: 'Split Salon',
+          primaryVendor: 'daikin',
+          systems: ['daikin'],
+          roomId: 1,
+          isOnline: true,
+          lastRawStatus: [
+            { code: 'daikin:unitType', value: 'climateControl' },
+            { code: 'daikin:onOff', value: 'on' },
+          ],
+        }),
+        makeDevice({
+          id: 'hvac_offline_warn',
+          name: 'Split Bureau',
+          primaryVendor: 'daikin',
+          systems: ['daikin'],
+          roomId: 2,
+          isOnline: false,
+          ignoreOfflineAlert: false,
+          lastRawStatus: [
+            { code: 'daikin:unitType', value: 'climateControl' },
+            { code: 'daikin:onOff', value: 'off' },
+          ],
+        }),
+        makeDevice({
+          id: 'hvac_offline_exempt',
+          name: 'Split Garage',
+          primaryVendor: 'daikin',
+          systems: ['daikin'],
+          roomId: 2,
+          isOnline: false,
+          ignoreOfflineAlert: true,
+          lastRawStatus: [
+            { code: 'daikin:unitType', value: 'climateControl' },
+            { code: 'daikin:onOff', value: 'off' },
+          ],
+        }),
+      ],
+    });
+
+    const baseBadges = computeNavTabBadges(payload, 'fr').badges;
+    expect(baseBadges.hvac).toEqual({ active: 1, warning: 1 });
+
+    // Window closed -> active only (no warning when no offline unit)
+    const cleanPayload = makePayload({
+      devices: [payload.devices[0]],
+    });
+    expect(computeNavTabBadges(cleanPayload, 'fr').badges.hvac).toEqual({
+      active: 1,
+      warning: undefined,
+    });
+
+    // Open contact sensor in same room as active HVAC -> warning incremented
+    const openWindowPayload = makePayload({
+      devices: [payload.devices[0]],
+      contacts: {
+        ...makePayload().contacts,
+        summary: {
+          ...makePayload().contacts.summary,
+          totalSensors: 1,
+          openCountNow: 1,
+        },
+        sensors: [
+          {
+            deviceId: 'c_salon',
+            name: 'Fenêtre Salon',
+            roomId: 1,
+            roomName: 'Salon',
+            roomColor: '#6366f1',
+            isOnline: true,
+            isOpen: true,
+            batteryPct: 80,
+            lastSeenAt: null,
+            lastOpenedAt: null,
+            openEventsCount: 1,
+            openMinutes: 5,
+          },
+        ],
+      },
+    });
+    expect(computeNavTabBadges(openWindowPayload, 'fr').badges.hvac).toEqual({
+      active: 1,
+      warning: 1,
+    });
   });
 });

@@ -13,6 +13,7 @@ import type { DashboardPayload, DeviceRecord, SystemFilter, TabId } from '@/type
 
 export interface NavTabBadgeCounts {
   count?: number;
+  active?: number;
   warning?: number;
   critical?: number;
 }
@@ -59,7 +60,8 @@ export function computeNavTabBadges(
   let climateCritical = 0;
   let coversWarning = 0;
   let coversCritical = 0;
-  let hvacWarning = 0;
+  let hvacActive = 0;
+  let hvacOfflineWarning = 0;
   let securityWarning = 0;
   let securityCritical = 0;
 
@@ -87,7 +89,10 @@ export function computeNavTabBadges(
     if (isDaikinHvacDevice(d)) {
       const summary = extractDaikinSummary(d.lastRawStatus, locale);
       if (summary?.isOn) {
-        hvacWarning++;
+        hvacActive++;
+      }
+      if (!d.isOnline && !d.ignoreOfflineAlert) {
+        hvacOfflineWarning++;
       }
     }
 
@@ -128,6 +133,8 @@ export function computeNavTabBadges(
     }
   }
 
+  const hvacWarning = hvacOfflineWarning + health.openWithHvacRooms.length;
+
   const badges: NavBadgesByTab = {
     overview: {},
     health: {
@@ -148,6 +155,7 @@ export function computeNavTabBadges(
       critical: positiveOrUndef(coversCritical),
     },
     hvac: {
+      active: positiveOrUndef(hvacActive),
       warning: positiveOrUndef(hvacWarning),
     },
     security: {
