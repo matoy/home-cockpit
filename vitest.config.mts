@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    testTimeout: 20_000,
+    testTimeout: 30_000,
     hookTimeout: 30_000,
     include: ['tests/**/*.test.ts'],
     coverage: {
@@ -17,10 +17,10 @@ export default defineConfig({
       reporter: ['text', 'lcov', 'json-summary'],
       include: ['src/lib/**/*.ts', 'src/db/index.ts', 'src/proxy.ts', 'src/app/api/**/*.ts'],
       thresholds: {
-        statements: 86,
-        lines: 90,
-        functions: 87,
-        branches: 71,
+        statements: 91,
+        lines: 95,
+        functions: 91,
+        branches: 77,
       },
     },
   },

@@ -197,7 +197,7 @@ See [`.env.example`](.env.example) for the complete annotated template.
 
 - Active development happens on the **`dev`** branch (Vercel preview deployments on `dev` are disabled via `vercel.json`).
 - Pushing to `dev` automatically runs two blocking GitHub Actions jobs:
-  - **`quality-and-build`** — `typecheck`, `lint`, `npm run test:coverage` (enforcing `>= 90%` lines threshold), `npm run build`, `npm run check:ci` (secret hygiene scan & client JS bundle budget), Playwright E2E (`npm run test:e2e`, including WCAG 2.1 AA `axe-core` & Web Vitals checks), and blocking `npm audit` (global `high/critical` + production runtime `moderate+`).
+  - **`quality-and-build`** — `typecheck`, `lint`, `npm run test:coverage` (enforcing `>= 95%` lines threshold), `npm run build`, `npm run check:ci` (secret hygiene scan & client JS bundle budget), Playwright E2E (`npm run test:e2e`, including WCAG 2.1 AA `axe-core` & Web Vitals checks), and blocking `npm audit` (global `high/critical` + production runtime `moderate+`).
   - **`postgres-integration`** — boots a real `postgres:16-alpine` service, runs Vitest PostgreSQL integration tests (`tests/postgres-integration.test.ts`), builds the production bundle, and runs Playwright `postgres-live` E2E (`npm run test:e2e:postgres`: room/device CRUD + live backup export, preview, and merge restore).
 - When all checks pass on `dev`, `promote-to-main` automatically merges `dev` into `main` (triggering the production deployment on **Vercel**) and publishes the dynamic coverage JSON badge to the orphan **`badges`** branch.
 
