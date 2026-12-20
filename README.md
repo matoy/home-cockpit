@@ -187,7 +187,7 @@ See [`.env.example`](.env.example) for the complete annotated template.
 
 - Active development happens on the **`dev`** branch (Vercel preview deployments on `dev` are disabled via `vercel.json`).
 - Pushing to `dev` automatically runs the GitHub Actions `quality-and-build` job (`typecheck`, `lint`, `npm run test:coverage` with thresholds, `npm run build`, and Playwright Chromium E2E `npm run test:e2e`).
-- When all checks pass on `dev`, `promote-to-main` automatically syncs `dev` into `main`, which triggers the production deployment on **Vercel** (set a `PROMOTE_TOKEN` secret if branch protection on `main` blocks `GITHUB_TOKEN`).
+- When all checks pass on `dev`, `promote-to-main` automatically syncs `dev` into `main`, which triggers the production deployment on **Vercel**.
 
 ---
 

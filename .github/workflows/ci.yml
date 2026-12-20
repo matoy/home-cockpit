@@ -118,7 +118,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.PROMOTE_TOKEN || github.token }}
 
       - name: Download coverage summary
         uses: actions/download-artifact@v4
