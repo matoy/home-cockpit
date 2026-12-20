@@ -39,6 +39,13 @@ jobs:
       - name: Run Vitest suite with coverage
         run: npm run test:coverage
 
+      - name: Upload coverage summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-summary
+          path: coverage/coverage-summary.json
+          retention-days: 1
+
       - name: Build Next.js production bundle
         run: npm run build
 
@@ -113,11 +120,22 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.PROMOTE_TOKEN || github.token }}
 
+      - name: Download coverage summary
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-summary
+          path: coverage
+
       - name: Sync dev into main
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main
           git checkout -B main origin/main
-          git merge --ff-only "$GITHUB_SHA" || git merge --no-edit -m "chore(ci): sync dev into main" "$GITHUB_SHA"
+          git merge --ff-only "$GITHUB_SHA" || git merge --no-edit -X theirs -m "chore(ci): sync dev into main" "$GITHUB_SHA"
+          node scripts/update-coverage-badge.mjs
+          if ! git diff --quiet README.md; then
+            git add README.md
+            git commit -m "chore(ci): update test coverage badge [skip ci]"
+          fi
           git push origin main
