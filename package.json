@@ -13,6 +13,7 @@
     "coverage:badge": "node scripts/update-coverage-badge.mjs",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:e2e:postgres": "playwright test --project=postgres-live",
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio"

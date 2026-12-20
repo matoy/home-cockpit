@@ -3,6 +3,7 @@ import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 const hasProductionBuild = fs.existsSync(path.join(process.cwd(), '.next', 'BUILD_ID'));
+const liveDatabaseUrl = process.env.E2E_DATABASE_URL?.trim() || '';
 
 export default defineConfig({
   testDir: './e2e',
@@ -15,12 +16,31 @@ export default defineConfig({
     locale: 'en-US',
     trace: 'on-first-retry',
   },
-  projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
-  ],
+  projects: liveDatabaseUrl
+    ? [
+        {
+          name: 'postgres-live',
+          use: { ...devices['Desktop Chrome'] },
+          testMatch: ['postgres-e2e.spec.ts'],
+        },
+      ]
+    : [
+        {
+          name: 'desktop-demo',
+          use: { ...devices['Desktop Chrome'] },
+          testMatch: ['dashboard.spec.ts', 'auth-and-i18n.spec.ts', 'functional-flows.spec.ts'],
+        },
+        {
+          name: 'mobile-demo',
+          use: {
+            ...devices['Desktop Chrome'],
+            viewport: { width: 390, height: 844 },
+            hasTouch: true,
+            isMobile: true,
+          },
+          testMatch: ['mobile.spec.ts'],
+        },
+      ],
   webServer: {
     command: hasProductionBuild
       ? 'node ./node_modules/next/dist/bin/next start -p 3100 -H 127.0.0.1'
@@ -32,7 +52,7 @@ export default defineConfig({
     stderr: 'pipe',
     env: {
       ...process.env,
-      DATABASE_URL: '',
+      DATABASE_URL: liveDatabaseUrl,
       APP_PASSWORD: 'e2e-demo-password',
       AUTH_OIDC_ISSUER: '',
       AUTH_OIDC_CLIENT_ID: '',
