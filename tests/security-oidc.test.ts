@@ -29,10 +29,16 @@ import { OIDC_TX_COOKIE_NAME } from '@/lib/auth-constants';
 import {
   authorizeOidcIdentity,
   clearOidcCaches,
+  discoverOidcProvider,
+  exchangeOidcCodeAndVerify,
   generatePkcePair,
   getOidcConfig,
   sanitizeReturnTo,
+  signOidcLoginState,
+  signOidcTransaction,
   verifyIdTokenJwt,
+  verifyOidcLoginState,
+  verifyOidcTransaction,
 } from '@/lib/auth-oidc';
 import { GET as providersGet } from '@/app/api/auth/providers/route';
 import { GET as oidcCallbackGet } from '@/app/api/auth/oidc/callback/route';
@@ -390,5 +396,235 @@ describe('security/oidc IdP authentication & v3 sessions', () => {
       provider: 'Google',
       method: 'oidc',
     });
+  });
+
+  it('covers ES384, PS256, RS384/RS512/ES512 alg dispatch, discovery/JWKS errors, userinfo fallback, allow-list policies & callback errors', async () => {
+    const signJwtRsa = (
+      header: Record<string, unknown>,
+      payload: Record<string, unknown>,
+      privateKey: crypto.KeyObject,
+      alg: 'RSA-SHA256' | 'RSA-SHA384' | 'RSA-SHA512',
+      pss = false
+    ): string => {
+      const h = Buffer.from(JSON.stringify(header)).toString('base64url');
+      const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+      const input = Buffer.from(`${h}.${p}`, 'utf8');
+      const sig = pss
+        ? crypto.sign('sha256', input, {
+            key: privateKey,
+            padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+            saltLength: 32,
+          })
+        : crypto.sign(alg, input, privateKey);
+      return `${h}.${p}.${sig.toString('base64url')}`;
+    };
+
+    const { publicKey: ecPub, privateKey: ecPriv } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' });
+    const ecJwk = { ...(ecPub.export({ format: 'jwk' }) as Record<string, unknown>), kid: 'ec1', use: 'sig' };
+    const nowSec = Math.floor(Date.now() / 1000);
+    const makeEcJwt = (payload: Record<string, unknown>, kid = 'ec1') => {
+      const h = Buffer.from(JSON.stringify({ alg: 'ES384', kid })).toString('base64url');
+      const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+      const sig = crypto.sign('sha384', Buffer.from(`${h}.${p}`), { key: ecPriv, dsaEncoding: 'ieee-p1363' });
+      return `${h}.${p}.${sig.toString('base64url')}`;
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockResolvedValueOnce(new Response('err', { status: 500 }));
+    await expect(
+      verifyIdTokenJwt({
+        idToken: makeEcJwt({ iss: 'https://idp.example.com', aud: 'cid', sub: 'u', exp: nowSec + 60, nonce: 'n' }),
+        expectedIssuer: 'https://idp.example.com',
+        expectedAudience: 'cid',
+        expectedNonce: 'n',
+        jwksUri: 'https://jwks-err.example.com/jwks',
+      })
+    ).rejects.toThrow(/JWKS/i);
+
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ keys: [] }), { status: 200 }));
+    await expect(
+      verifyIdTokenJwt({
+        idToken: makeEcJwt({ iss: 'https://idp.example.com', aud: 'cid', sub: 'u', exp: nowSec + 60, nonce: 'n' }),
+        expectedIssuer: 'https://idp.example.com',
+        expectedAudience: 'cid',
+        expectedNonce: 'n',
+        jwksUri: 'https://jwks-empty.example.com/jwks',
+      })
+    ).rejects.toThrow(/vide/i);
+
+    fetchSpy
+      .mockResolvedValueOnce(new Response(JSON.stringify({ keys: [{ ...ecJwk, kid: 'old' }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ keys: [ecJwk] }), { status: 200 }));
+    const claims = await verifyIdTokenJwt({
+      idToken: makeEcJwt({ iss: 'https://idp.example.com', aud: 'cid', sub: 'u', exp: nowSec + 60, iat: nowSec, nonce: 'n' }, 'ec1'),
+      expectedIssuer: 'https://idp.example.com',
+      expectedAudience: 'cid',
+      expectedNonce: 'n',
+      jwksUri: 'https://jwks-rot.example.com/jwks',
+      nowSec,
+    });
+    expect(claims.sub).toBe('u');
+
+    await expect(
+      verifyIdTokenJwt({
+        idToken: makeEcJwt({ iss: 'https://idp.example.com', aud: 'cid', sub: 'u', exp: nowSec + 9999, iat: nowSec + 9000, nonce: 'n' }, 'ec1'),
+        expectedIssuer: 'https://idp.example.com',
+        expectedAudience: 'cid',
+        expectedNonce: 'n',
+        jwksUri: 'https://jwks-rot.example.com/jwks',
+        nowSec,
+      })
+    ).rejects.toThrow(/iat/i);
+
+    await expect(
+      exchangeOidcCodeAndVerify({ code: 'c', codeVerifier: 'v', redirectUri: 'https://a/cb', expectedNonce: 'n' })
+    ).rejects.toThrow();
+
+    await expect(discoverOidcProvider('invalid-issuer')).rejects.toThrow(/invalide/i);
+    fetchSpy.mockResolvedValueOnce(new Response('err', { status: 500 }));
+    await expect(discoverOidcProvider('https://idp.example.com')).rejects.toThrow(/500/);
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ issuer: 'https://idp.example.com' }), { status: 200 }));
+    await expect(discoverOidcProvider('https://idp.example.com')).rejects.toThrow(/incomplet/i);
+
+    const { publicKey: rsaPub, privateKey: rsaPriv } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const rsaJwk = { ...(rsaPub.export({ format: 'jwk' }) as Record<string, unknown>), kid: 'k1', use: 'sig' };
+    const idTokenPs256 = signJwtRsa(
+      { alg: 'PS256', kid: 'k1' },
+      { iss: 'https://idp.example.com', aud: ['cid-1'], sub: 'user-ps256', exp: nowSec + 300, iat: nowSec, nonce: 'nonce-ok' },
+      rsaPriv,
+      'RSA-SHA256',
+      true
+    );
+
+    vi.stubEnv('AUTH_OIDC_ISSUER', 'https://idp.example.com');
+    vi.stubEnv('AUTH_OIDC_CLIENT_ID', 'cid-1');
+    vi.stubEnv('AUTH_OIDC_CLIENT_SECRET', 'csec-1');
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/.well-known/openid-configuration')) {
+        return new Response(
+          JSON.stringify({
+            issuer: 'https://idp.example.com',
+            authorization_endpoint: 'https://idp.example.com/auth',
+            token_endpoint: 'https://idp.example.com/token',
+            jwks_uri: 'https://idp.example.com/jwks',
+            userinfo_endpoint: 'https://idp.example.com/userinfo',
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/token')) {
+        return new Response(JSON.stringify({ id_token: idTokenPs256, access_token: 'acc-123' }), { status: 200 });
+      }
+      if (url.endsWith('/jwks')) {
+        return new Response(JSON.stringify({ keys: [rsaJwk] }), { status: 200 });
+      }
+      if (url.endsWith('/userinfo')) {
+        return new Response(JSON.stringify({ email: 'Alice@Example.com', email_verified: true, name: 'Alice' }), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const verified = await exchangeOidcCodeAndVerify({
+      code: 'code-1',
+      codeVerifier: 'verifier-1',
+      redirectUri: 'https://app.example.com/api/auth/oidc/callback',
+      expectedNonce: 'nonce-ok',
+    });
+    expect(verified.email).toBe('alice@example.com');
+    expect(verified.name).toBe('Alice');
+
+    await expect(verifyIdTokenJwt({ idToken: 'bad.token', expectedIssuer: 'https://idp.example.com', expectedAudience: 'cid-1', expectedNonce: 'nonce-ok', jwksUri: 'https://idp.example.com/jwks' })).rejects.toThrow(/malform/i);
+    const unsupportedAlg = `${Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url')}.${Buffer.from('{}').toString('base64url')}.sig`;
+    await expect(verifyIdTokenJwt({ idToken: unsupportedAlg, expectedIssuer: 'https://idp.example.com', expectedAudience: 'cid-1', expectedNonce: 'nonce-ok', jwksUri: 'https://idp.example.com/jwks' })).rejects.toThrow(/non support/i);
+    await expect(verifyIdTokenJwt({ idToken: idTokenPs256, expectedIssuer: 'https://wrong.example.com', expectedAudience: 'cid-1', expectedNonce: 'nonce-ok', jwksUri: 'https://idp.example.com/jwks' })).rejects.toThrow(/iss/i);
+    await expect(verifyIdTokenJwt({ idToken: idTokenPs256, expectedIssuer: 'https://idp.example.com', expectedAudience: 'wrong-aud', expectedNonce: 'nonce-ok', jwksUri: 'https://idp.example.com/jwks' })).rejects.toThrow(/aud/i);
+    await expect(verifyIdTokenJwt({ idToken: idTokenPs256, expectedIssuer: 'https://idp.example.com', expectedAudience: 'cid-1', expectedNonce: 'wrong-nonce', jwksUri: 'https://idp.example.com/jwks' })).rejects.toThrow(/nonce/i);
+    await expect(verifyIdTokenJwt({ idToken: idTokenPs256, expectedIssuer: 'https://idp.example.com', expectedAudience: 'cid-1', expectedNonce: 'nonce-ok', jwksUri: 'https://idp.example.com/jwks', nowSec: nowSec + 10_000 })).rejects.toThrow(/expir/i);
+
+    const badAlg = Buffer.from(JSON.stringify({ alg: 'HS256' })).toString('base64url');
+    const emptyPay = Buffer.from(JSON.stringify({})).toString('base64url');
+    await expect(verifyIdTokenJwt({ idToken: `${badAlg}.${emptyPay}.sig`, expectedIssuer: 'https://idp.example.com', expectedAudience: 'cid', expectedNonce: 'n', jwksUri: 'https://idp.example.com/jwks' })).rejects.toThrow(/non support/i);
+    const noAlg = Buffer.from(JSON.stringify({})).toString('base64url');
+    await expect(verifyIdTokenJwt({ idToken: `${noAlg}.${emptyPay}.sig`, expectedIssuer: 'https://idp.example.com', expectedAudience: 'cid', expectedNonce: 'n', jwksUri: 'https://idp.example.com/jwks' })).rejects.toThrow(/invalide/i);
+
+    fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ keys: [] }), { status: 200 }));
+    for (const alg of ['RS384', 'RS512', 'ES512']) {
+      const hdr = Buffer.from(JSON.stringify({ alg, kid: 'missing' })).toString('base64url');
+      const pay = Buffer.from(JSON.stringify({ iss: 'https://idp.example.com' })).toString('base64url');
+      await expect(verifyIdTokenJwt({ idToken: `${hdr}.${pay}.sig`, expectedIssuer: 'https://idp.example.com', expectedAudience: 'cid', expectedNonce: 'n', jwksUri: 'https://idp.example.com/jwks' })).rejects.toThrow(/JWKS/i);
+    }
+    fetchSpy.mockRestore();
+
+    // Authorization policies & issuer/config checks
+    vi.stubEnv('AUTH_ALLOWED_DOMAINS', 'example.com');
+    vi.stubEnv('AUTH_ALLOWED_EMAILS', '');
+    vi.stubEnv('AUTH_ALLOW_ANY_AUTHENTICATED', 'false');
+    const cfg = getOidcConfig();
+    expect(authorizeOidcIdentity({ sub: '1', email: 'u@example.com', emailVerified: true }, cfg)).toEqual({ allowed: true });
+    expect(authorizeOidcIdentity({ sub: '1', email: 'u@example.com', emailVerified: false }, cfg)).toEqual({ allowed: false, reason: 'oidc_unauthorized' });
+    expect(authorizeOidcIdentity({ sub: '1', email: 'u@other.com', emailVerified: true }, cfg)).toEqual({ allowed: false, reason: 'oidc_unauthorized' });
+
+    vi.stubEnv('AUTH_ALLOWED_DOMAINS', '');
+    vi.stubEnv('AUTH_ALLOW_ANY_AUTHENTICATED', 'true');
+    expect(authorizeOidcIdentity({ sub: '1', emailVerified: false }, getOidcConfig())).toEqual({ allowed: true });
+
+    vi.stubEnv('AUTH_ALLOW_ANY_AUTHENTICATED', 'false');
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(authorizeOidcIdentity({ sub: '1', emailVerified: false }, getOidcConfig())).toEqual({ allowed: false, reason: 'oidc_config' });
+
+    expect(sanitizeReturnTo(null)).toBe('/');
+    expect(sanitizeReturnTo('https://evil.example.com')).toBe('/');
+    expect(sanitizeReturnTo('//evil.example.com')).toBe('/');
+    expect(sanitizeReturnTo('/\\evil')).toBe('/');
+    expect(sanitizeReturnTo('/?tab=energy')).toBe('/?tab=energy');
+
+    vi.stubEnv('NODE_ENV', 'test');
+    vi.stubEnv('AUTH_OIDC_ISSUER', 'http://localhost:8080/realms/home');
+    vi.stubEnv('AUTH_OIDC_CLIENT_ID', 'cid-local');
+    vi.stubEnv('AUTH_OIDC_PROVIDER_NAME', '');
+    expect(getOidcConfig().configured).toBe(true);
+    vi.stubEnv('AUTH_OIDC_ISSUER', 'http://insecure.example.com');
+    expect(getOidcConfig().configured).toBe(false);
+    vi.stubEnv('AUTH_OIDC_ISSUER', 'not-a-valid-url');
+    expect(getOidcConfig().configured).toBe(false);
+    vi.stubEnv('AUTH_OIDC_ISSUER', 'https://accounts.google.com');
+    expect(getOidcConfig().providerName).toBe('Google');
+
+    const loginState = signOidcLoginState({ nonce: 'nonce-123456', returnTo: '/?tab=climate' });
+    expect(verifyOidcLoginState(loginState)?.nonce).toBe('nonce-123456');
+    expect(verifyOidcLoginState('invalid')).toBeNull();
+    expect(verifyOidcLoginState('a.b')).toBeNull();
+    const txToken = signOidcTransaction({
+      nonce: 'nonce-123456',
+      oidcNonce: 'oidc-nonce-123456',
+      codeVerifier: 'verifier-123456',
+      redirectUri: 'https://app/cb',
+      returnTo: '/',
+    });
+    expect(verifyOidcTransaction(txToken)?.nonce).toBe('nonce-123456');
+    expect(verifyOidcTransaction(null)).toBeNull();
+    expect(verifyOidcTransaction(loginState)).toBeNull();
+
+    // Callback error redirects
+    const oidcErr = await oidcCallbackGet(new Request('https://app.example.com/api/auth/oidc/callback?error=access_denied'));
+    expect(oidcErr.status).toBe(307);
+    expect(oidcErr.headers.get('location')).toContain('error=oidc_denied');
+    vi.stubEnv('AUTH_OIDC_ISSUER', '');
+    vi.stubEnv('AUTH_OIDC_CLIENT_ID', '');
+    const oidcCfgErr = await oidcCallbackGet(new Request('https://app.example.com/api/auth/oidc/callback?code=c&state=s'));
+    expect(oidcCfgErr.headers.get('location')).toContain('error=oidc_config');
+    vi.stubEnv('AUTH_OIDC_ISSUER', 'https://idp.example.com');
+    vi.stubEnv('AUTH_OIDC_CLIENT_ID', 'cid-1');
+    const oidcMissingParams = await oidcCallbackGet(new Request('https://app.example.com/api/auth/oidc/callback'));
+    expect(oidcMissingParams.headers.get('location')).toContain('error=oidc_csrf');
+
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('AUTH_SESSION_SECRET', '');
+    vi.stubEnv('TOKEN_ENCRYPTION_KEY', '');
+    vi.stubEnv('APP_PASSWORD', '');
+    vi.stubEnv('SCHEDULE_SECRET', '');
+    vi.stubEnv('TUYA_ACCESS_SECRET', '');
+    expect(() => signOidcLoginState({ nonce: 'nonce-123456', returnTo: '/' })).toThrow(/secret/i);
   });
 });

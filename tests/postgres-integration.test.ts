@@ -302,6 +302,12 @@ describe('PostgreSQL real integration tests', () => {
     await clearLoginRateLimit(handle.db, ip);
     expect((await checkLoginRateLimit(handle.db, ip, baseMs + 3_000)).blocked).toBe(false);
 
+    // Clearing/checking a fresh IP and clearing after a single failure
+    await clearLoginRateLimit(handle.db, '10.0.0.99');
+    expect((await checkLoginRateLimit(handle.db, '10.0.0.99')).blocked).toBe(false);
+    await recordLoginFailure(handle.db, '10.0.0.99');
+    await clearLoginRateLimit(handle.db, '10.0.0.99');
+
     // Backup export + preview + replace + merge against Postgres
     const exported = await exportBackupArchive({ metricsRange: 'all' });
     expect(exported.archive.sourceMode).toBe('live');

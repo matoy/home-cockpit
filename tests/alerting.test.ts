@@ -1,10 +1,21 @@
-import { describe, expect, it, vi } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setDbForTesting, type AppDatabase } from '@/db';
+import * as schema from '@/db/schema';
 import {
   dispatchAlerts,
   evaluateAlertCandidates,
   getAlertingConfigFromEnv,
   hasConfiguredAlertChannel,
+  runPostCollectionAlerting,
 } from '@/lib/alerting';
+import { getDemoState } from '@/lib/demo-store';
+import {
+  ensureSchemaInitialized,
+  resetSchemaInitCache,
+  resetSeedCheckCache,
+} from '@/lib/services/shared';
 import type { DeviceRecord } from '@/types';
 
 function makeDevice(overrides: Partial<DeviceRecord> & { id: string; name: string }): DeviceRecord {
@@ -37,6 +48,16 @@ function makeDevice(overrides: Partial<DeviceRecord> & { id: string; name: strin
 }
 
 describe('outbound alerting engine', () => {
+  afterEach(() => {
+    setDbForTesting(null);
+    resetSchemaInitCache();
+    resetSeedCheckCache();
+    (globalThis as Record<string, unknown>).__tuyaDemoState = undefined;
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   it('parses and validates alerting env config safely', () => {
     const empty = getAlertingConfigFromEnv({});
     expect(hasConfiguredAlertChannel(empty)).toBe(false);
@@ -180,4 +201,75 @@ describe('outbound alerting engine', () => {
     expect(second).toEqual({ sent: 0, skippedCooldown: 1, failedChannels: 0 });
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
+
+  it('handles channel failures, Demo Mode post-collection alerting, and PGlite cooldown persistence', async () => {
+    const config = getAlertingConfigFromEnv({
+      ALERT_WEBHOOK_URL: 'https://hooks.example.com/alert',
+      ALERT_WEBHOOK_SECRET: 'sec-1',
+      ALERT_TELEGRAM_BOT_TOKEN: 'bot-tok',
+      ALERT_TELEGRAM_CHAT_ID: '12345',
+      ALERT_DISCORD_WEBHOOK_URL: 'https://discord.example.com/api/webhooks/1/a',
+      ALERT_NTFY_URL: 'https://ntfy.example.com/topic',
+      ALERT_NTFY_TOKEN: 'ntfy-tok',
+      ALERT_COOLDOWN_MINUTES: '30',
+      ALERT_LOW_BATTERY_PCT: '20',
+      ALERT_POWER_PEAK_W: '3000',
+    });
+
+    const fetchFail = vi.fn(async () => new Response('fail', { status: 500 }));
+    const resFail = await dispatchAlerts({
+      candidates: [{ dedupKey: 'k2', severity: 'warning', title: 'Warn', message: 'Test' }],
+      config,
+      cooldownLookup: async () => null,
+      markSent: async () => undefined,
+      fetchImpl: fetchFail as unknown as typeof fetch,
+    });
+    expect(resFail.sent).toBe(0);
+    expect(resFail.failedChannels).toBe(4);
+
+    // Demo Mode runPostCollectionAlerting
+    (globalThis as Record<string, unknown>).__tuyaDemoState = undefined;
+    vi.stubEnv('DATABASE_URL', '');
+    vi.stubEnv('ALERT_WEBHOOK_URL', 'https://hooks.example.test/alert');
+    vi.stubEnv('ALERT_LOW_BATTERY_PCT', '50');
+    const state = getDemoState();
+    state.devices[0].lastBatteryPct = 10;
+    state.devices[0].isMonitored = true;
+    const demoFetch = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', demoFetch);
+    const demoRes = await runPostCollectionAlerting(null, new Date());
+    expect(demoRes.sent).toBeGreaterThanOrEqual(1);
+    expect(demoFetch).toHaveBeenCalled();
+
+    // Live PGlite runPostCollectionAlerting + DB cooldown
+    vi.stubEnv('DATABASE_URL', 'postgresql://integration.local/home_cockpit');
+    vi.stubEnv('ALERT_WEBHOOK_URL', 'https://hooks.example.com/live');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
+
+    const client = new PGlite();
+    const db = drizzlePglite(client, { schema }) as unknown as AppDatabase;
+    setDbForTesting(db);
+    await ensureSchemaInitialized(db);
+
+    await db.insert(schema.devices).values({
+      id: 'alert_dev_1',
+      name: 'Capteur Alerte',
+      primaryVendor: 'tuya',
+      systems: ['tuya'],
+      category: 'climate',
+      isOnline: true,
+      isMonitored: true,
+      excludeFromTotals: false,
+      energyMode: 'hybrid',
+      dpConfig: {},
+      lastBatteryPct: 5,
+    });
+
+    const liveAlertRes = await runPostCollectionAlerting(db);
+    expect(liveAlertRes.sent).toBeGreaterThanOrEqual(1);
+    const liveAlertCooldown = await runPostCollectionAlerting(db);
+    expect(liveAlertCooldown.skippedCooldown).toBeGreaterThanOrEqual(1);
+
+    await client.close();
+  }, 30_000);
 });

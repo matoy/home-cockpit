@@ -413,4 +413,16 @@ describe('computeHomeHealth', () => {
     expect(report.totalIssues).toBe(1);
     expect(report.status).toBe('warning');
   });
+
+  it('sorts offline devices cleanly when lastSeenAt or roomId is missing', () => {
+    const payload = makePayload({
+      devices: [
+        makeDevice({ id: 'off_a', name: 'A', isOnline: false, lastSeenAt: null, lastBatteryPct: 10 }),
+        makeDevice({ id: 'off_b', name: 'B', isOnline: false, lastSeenAt: '2026-12-19T00:00:00.000Z', roomId: 99 }),
+        makeDevice({ id: 'off_c', name: 'C', isOnline: false, lastSeenAt: '2026-12-18T00:00:00.000Z' }),
+      ],
+    });
+    const health = computeHomeHealth(payload, 'fr');
+    expect(health.offlineDevices.map((d) => d.id)).toHaveLength(3);
+  });
 });

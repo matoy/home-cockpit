@@ -6,6 +6,7 @@ import {
   computeQuickRangePreset,
   formatCompactRangeLabel,
   formatDurationBadge,
+  parseLocalYmd,
   shiftCustomRange,
   toLocalYmd,
 } from '@/lib/date-range-utils';
@@ -93,5 +94,17 @@ describe('date-range-utils for custom timeline picker', () => {
     expect(compact).toContain('10');
     expect(compact).toContain('12');
     expect(compact).toContain('→');
+  });
+
+  it('rejects invalid dates and handles single-day custom range shifts', () => {
+    expect(parseLocalYmd('invalid')).toBeNull();
+    expect(parseLocalYmd('2026-13-01')).toBeNull();
+    expect(buildLocalDate('2026-02-31', 10, 0)).toBeNull();
+    const d1 = new Date(2026, 11, 20, 0, 0, 0);
+    const d2 = new Date(2026, 11, 20, 23, 59, 0);
+    expect(formatDurationBadge(d1, d2, { d: 'j', h: 'h', m: 'm' })).toBe('1j');
+    expect(formatCompactRangeLabel(d1, d2, 'fr-FR')).toBeTruthy();
+    const shifted = shiftCustomRange(d1, d2, 1, new Date(2026, 11, 20, 12, 0, 0));
+    expect(shifted.to.getHours()).toBe(23);
   });
 });

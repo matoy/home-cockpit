@@ -20,10 +20,12 @@ import {
 } from '@/lib/data-service';
 import {
   cleanupDefaultSeededRoomsInDb,
+  computeDeviceMetricsForDpConfig,
   ensureMissingRoomsInDb,
   ensureMissingRoomsInDemo,
   getEnvStatus,
   inferRoomStyle,
+  mapDbAutomation,
 } from '@/lib/services/shared';
 import { getDemoState } from '@/lib/demo-store';
 import { createPgliteTestContext, type PgliteTestContext } from './helpers/pglite-db';
@@ -158,6 +160,26 @@ describe('core services: device-links, collection, shared, rooms/devices/tariffs
     });
     expect(bulkMerged.mergedCount).toBe(1);
     expect(bulkMerged.skippedCount).toBe(2);
+
+    // Cover PGlite bulkToggleDeviceSystemTag enable -> disable -> alreadySet branches
+    const toggleOn = await bulkToggleDeviceSystemTag({
+      deviceIds: [d4.id],
+      vendor: 'kasa',
+      enabled: true,
+    });
+    expect(toggleOn.updatedCount).toBe(1);
+    const toggleOff = await bulkToggleDeviceSystemTag({
+      deviceIds: [d4.id],
+      vendor: 'kasa',
+      enabled: false,
+    });
+    expect(toggleOff.updatedCount).toBe(1);
+    const toggleOffAgain = await bulkToggleDeviceSystemTag({
+      deviceIds: [d4.id],
+      vendor: 'kasa',
+      enabled: false,
+    });
+    expect(toggleOffAgain.alreadySetCount).toBe(1);
   });
 
   it('covers demo branch of device-links and CRUD helpers', async () => {
@@ -245,5 +267,56 @@ describe('core services: device-links, collection, shared, rooms/devices/tariffs
     expect(afterDelete.some((t) => t.id === createdTariff.id)).toBe(false);
 
     await deleteRoom(room.id);
+  });
+});
+
+describe('core services pure helpers: room styles, env status & row mappers', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('covers inferRoomStyle variants, OIDC env detection, mapDbAutomation & computeDeviceMetricsForDpConfig', () => {
+    for (const [idx, rName] of [
+      'Cuisine',
+      'Chambre',
+      'Salle de bain',
+      'Bureau',
+      'Garage',
+      'Jardin',
+      'Entrée',
+      'Buanderie',
+      'Salon',
+      'Pièce mystère',
+    ].entries()) {
+      expect(inferRoomStyle(rName, idx).icon).toBeTruthy();
+    }
+
+    vi.stubEnv('DATABASE_URL', '');
+    vi.stubEnv('APP_PASSWORD', '');
+    vi.stubEnv('AUTH_OIDC_ISSUER', 'https://accounts.google.com');
+    vi.stubEnv('AUTH_OIDC_CLIENT_ID', 'cid');
+    const env = getEnvStatus();
+    expect(env.mode).toBe('demo');
+    expect(env.oidcConfigured).toBe(true);
+
+    const now = new Date('2026-12-20T12:00:00.000Z');
+    const autoWithRaw = mapDbAutomation({
+      id: 'auto-1',
+      homeId: 'home-1',
+      vendor: 'tuya',
+      name: 'Auto Raw',
+      ruleType: 'automation',
+      enabled: true,
+      matchType: 'any',
+      effectiveTime: null,
+      conditions: [],
+      actions: [],
+      rawPayload: { id: 'auto-1', name: 'Rule', enabled: true, conditions: [], actions: [] },
+      syncedAt: now,
+    } as Parameters<typeof mapDbAutomation>[0]);
+    expect(autoWithRaw.id).toBe('auto-1');
+
+    const emptyMetrics = computeDeviceMetricsForDpConfig(null, {});
+    expect(emptyMetrics.lastPowerW).toBeNull();
   });
 });

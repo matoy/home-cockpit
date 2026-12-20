@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildDashboardPayload, detect24hBucketMinutes, resolveTimeWindow } from '@/lib/aggregator';
+import { buildAutomationsPayload } from '@/lib/aggregator/automations-aggregator';
 import {
   computeHybridEnergyKwh,
   computeProratedFixedCosts,
@@ -17,7 +18,14 @@ import {
   subscriptionTtcToHt,
   summarizeTariffContributions,
 } from '@/lib/tariff-engine';
-import type { DeviceRecord, EnvStatus, MetricReadingRecord, RoomRecord, TariffPeriodRecord } from '@/types';
+import type {
+  DeviceRecord,
+  EnvStatus,
+  MeterReadingRecord,
+  MetricReadingRecord,
+  RoomRecord,
+  TariffPeriodRecord,
+} from '@/types';
 
 describe('tariff-engine & dashboard aggregator', () => {
   it('computes hybrid energy using add_ele delta, reset fallback, or integration', () => {
@@ -1339,5 +1347,432 @@ describe('tariff-engine & dashboard aggregator', () => {
     expect(spanningView.kpis.isCurrentMonthView).toBe(true);
     expect(spanningView.kpis.currentMonthActualEnergyKwh).toBeCloseTo(9.0, 3);
     expect(spanningView.kpis.projectedMonthCostEur).not.toBeNull();
+  });
+
+  it('covers all comfort tones and Linky daily_kwh HP/HC/BASE weighting in buildDashboardPayload', () => {
+    const env: EnvStatus = {
+      mode: 'live',
+      databaseConfigured: true,
+      tuyaConfigured: true,
+      tuyaUserUidConfigured: false,
+      tuyaRegion: 'eu',
+      kasaConfigured: false,
+      kasaRegion: 'eu',
+      homeConnectConfigured: false,
+      homeConnectConnected: false,
+      homeConnectEnv: 'prod',
+      somfyConfigured: false,
+      somfyRegion: 'eu',
+      daikinConfigured: false,
+      daikinConnected: false,
+      xsenseConfigured: false,
+      xiaomiConfigured: false,
+      xiaomiConnected: false,
+      xiaomiRegion: 'de',
+      appPasswordConfigured: true,
+      oidcConfigured: false,
+      oidcProviderName: null,
+      scheduleSecretConfigured: true,
+      googleHomeApiEnabled: false,
+      googleHomeConfigured: false,
+      googleHomeMode: 'mcp',
+      googleHomeConnected: false,
+      googleSdmProjectConfigured: false,
+      consoApiConfigured: true,
+      consoApiConnected: true,
+    };
+    const mkRoom = (id: number, name: string): RoomRecord => ({
+      id,
+      name,
+      icon: 'Home',
+      color: '#3b82f6',
+      targetTempMin: 19,
+      targetTempMax: 22,
+      targetHumidityMin: 40,
+      targetHumidityMax: 60,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
+    const mkDev = (overrides: Partial<DeviceRecord> & { id: string; name: string }): DeviceRecord => ({
+      customName: null,
+      primaryVendor: 'tuya',
+      systems: ['tuya'],
+      roomId: 1,
+      category: 'power',
+      tuyaCategory: 'cz',
+      productName: null,
+      ipAddress: null,
+      macAddress: null,
+      isOnline: true,
+      isMonitored: true,
+      excludeFromTotals: false,
+      energyMode: 'hybrid',
+      dpConfig: {},
+      lastRawStatus: null,
+      lastSeenAt: '2026-12-20T10:00:00.000Z',
+      lastPowerW: null,
+      lastVoltageV: null,
+      lastAddEleKwh: null,
+      lastTempC: null,
+      lastHumidityPct: null,
+      lastBatteryPct: null,
+      lastContactOpen: null,
+      ...overrides,
+    });
+
+    const now = new Date('2026-12-20T18:00:00.000Z');
+    const rooms = [
+      mkRoom(1, 'Salon'),
+      mkRoom(2, 'Cave'),
+      mkRoom(3, 'Combles'),
+      mkRoom(4, 'Bureau'),
+      mkRoom(5, 'Salle d eau'),
+      mkRoom(6, 'Garage'),
+    ];
+    const devices = [
+      mkDev({ id: 'd_opt', name: 'Opt', roomId: 1, category: 'climate', lastTempC: 20, lastHumidityPct: 50 }),
+      mkDev({ id: 'd_cold', name: 'Cold', roomId: 2, category: 'climate', lastTempC: 15, lastHumidityPct: 50 }),
+      mkDev({ id: 'd_hot', name: 'Hot', roomId: 3, category: 'climate', lastTempC: 26, lastHumidityPct: 50 }),
+      mkDev({ id: 'd_dry', name: 'Dry', roomId: 4, category: 'climate', lastTempC: 20, lastHumidityPct: 25 }),
+      mkDev({ id: 'd_hum', name: 'Hum', roomId: 5, category: 'climate', lastTempC: 20, lastHumidityPct: 78 }),
+      mkDev({ id: 'd_pwr', name: 'Prise', roomId: 1, category: 'power', lastPowerW: 150 }),
+    ];
+
+    const hphcTariff: TariffPeriodRecord = {
+      id: 1,
+      label: 'HP/HC',
+      startDate: '2026-01-01',
+      endDate: null,
+      mode: 'HP_HC',
+      baseRateEur: null,
+      hpRateEur: 0.25,
+      hcRateEur: 0.15,
+      hcSlots: [{ start: '22:00', end: '06:00' }],
+      tempoConfig: null,
+      monthlySubscriptionEur: 15,
+      vatRatePct: 20,
+      subscriptionVatRatePct: 5.5,
+      exciseRateEur: 0,
+      contributions: [{ id: 'accise', name: 'Accise', kind: 'per_kwh', amountHtEur: 0.02, vatRatePct: 20 }],
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const readings: MetricReadingRecord[] = [
+      {
+        id: 1,
+        deviceId: 'd_pwr',
+        roomId: 1,
+        recordedAt: '2026-12-10T11:00:00.000Z',
+        powerW: 200,
+        voltageV: 230,
+        energyKwh: 1.2,
+        energySource: 'integration',
+        tempC: null,
+        humidityPct: null,
+        contactOpen: null,
+      },
+      {
+        id: 2,
+        deviceId: 'd_pwr',
+        roomId: 1,
+        recordedAt: '2026-12-10T01:00:00.000Z',
+        powerW: 100,
+        voltageV: 230,
+        energyKwh: 0.8,
+        energySource: 'integration',
+        tempC: null,
+        humidityPct: null,
+        contactOpen: null,
+      },
+      {
+        id: 3,
+        deviceId: 'd_pwr',
+        roomId: 1,
+        recordedAt: '2026-11-10T11:00:00.000Z',
+        powerW: 150,
+        voltageV: 230,
+        energyKwh: 0.6,
+        energySource: 'integration',
+        tempC: null,
+        humidityPct: null,
+        contactOpen: null,
+      },
+      {
+        id: 4,
+        deviceId: 'd_opt',
+        roomId: 1,
+        recordedAt: '2026-12-19T12:00:00.000Z',
+        powerW: null,
+        voltageV: null,
+        energyKwh: null,
+        energySource: null,
+        tempC: 20.5,
+        humidityPct: null,
+        contactOpen: null,
+      },
+    ];
+
+    const meterReadings: MeterReadingRecord[] = [
+      {
+        id: 1,
+        pointId: '12345678901234',
+        granularity: 'daily_kwh',
+        recordedAt: '2026-12-10T00:00:00.000Z',
+        dateKey: '2026-12-10',
+        energyKwh: 8.0,
+        powerW: null,
+      },
+      {
+        id: 2,
+        pointId: '12345678901234',
+        granularity: 'daily_kwh',
+        recordedAt: '2026-12-11T00:00:00.000Z',
+        dateKey: '2026-12-11',
+        energyKwh: 6.5,
+        powerW: null,
+      },
+      {
+        id: 3,
+        pointId: '12345678901234',
+        granularity: 'load_curve_30m',
+        recordedAt: '2026-12-19T12:00:00.000Z',
+        dateKey: '2026-12-19',
+        energyKwh: 0.7,
+        powerW: 1400,
+      },
+      {
+        id: 4,
+        pointId: '12345678901234',
+        granularity: 'load_curve_30m',
+        recordedAt: '2026-12-19T02:00:00.000Z',
+        dateKey: '2026-12-19',
+        energyKwh: 0.3,
+        powerW: 600,
+      },
+      {
+        id: 5,
+        pointId: '12345678901234',
+        granularity: 'daily_kwh',
+        recordedAt: '2026-11-10T00:00:00.000Z',
+        dateKey: '2026-11-10',
+        energyKwh: 5.0,
+        powerW: null,
+      },
+    ];
+
+    const payload = buildDashboardPayload({
+      env,
+      range: '30d',
+      selectedRoomId: 'all',
+      rooms,
+      devices,
+      readings,
+      meterReadings,
+      subscribedPowerKva: 9,
+      tariffs: [hphcTariff],
+      logs: [],
+      now,
+    });
+
+    const tonesByName = Object.fromEntries(payload.roomSummaries.map((rs) => [rs.room.name, rs.comfort.label]));
+    expect(tonesByName['Salon']).toBe('Optimal');
+    expect(tonesByName['Cave']).toBe('Frais');
+    expect(tonesByName['Combles']).toBe('Chaud');
+    expect(tonesByName['Bureau']).toBe('Air sec');
+    expect(tonesByName['Salle d eau']).toBe('Humide');
+    expect(tonesByName['Garage']).toBe('Aucun capteur');
+    expect(payload.kpis.periodEnergyKwh).toBeGreaterThan(10);
+    expect(payload.kpis.hpEnergyKwh).toBeGreaterThan(0);
+    expect(payload.kpis.hcEnergyKwh).toBeGreaterThan(0);
+
+    const baseTariff: TariffPeriodRecord = {
+      ...hphcTariff,
+      id: 2,
+      mode: 'BASE',
+      baseRateEur: 0.21,
+      hpRateEur: null,
+      hcRateEur: null,
+      hcSlots: [],
+    };
+    const basePayload = buildDashboardPayload({
+      env,
+      range: '30d',
+      selectedRoomId: 'all',
+      rooms,
+      devices,
+      readings,
+      meterReadings,
+      subscribedPowerKva: 9,
+      tariffs: [baseTariff],
+      logs: [],
+      now,
+    });
+    expect(basePayload.kpis.baseEnergyKwh).toBeGreaterThan(0);
+  });
+
+  it('covers automations-aggregator diagnostics and room/system filtering', () => {
+    const rooms: RoomRecord[] = [
+      {
+        id: 1,
+        name: 'Salon',
+        icon: 'Sofa',
+        color: '#3b82f6',
+        targetTempMin: 19,
+        targetTempMax: 22,
+        targetHumidityMin: 40,
+        targetHumidityMax: 60,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+    const mkDev = (overrides: Partial<DeviceRecord> & { id: string; name: string }): DeviceRecord => ({
+      customName: null,
+      primaryVendor: 'tuya',
+      systems: ['tuya'],
+      roomId: 1,
+      category: 'power',
+      tuyaCategory: 'cz',
+      productName: null,
+      ipAddress: null,
+      macAddress: null,
+      isOnline: true,
+      isMonitored: true,
+      excludeFromTotals: false,
+      energyMode: 'hybrid',
+      dpConfig: {},
+      lastRawStatus: null,
+      lastSeenAt: '2026-12-20T10:00:00.000Z',
+      lastPowerW: null,
+      lastVoltageV: null,
+      lastAddEleKwh: null,
+      lastTempC: null,
+      lastHumidityPct: null,
+      lastBatteryPct: null,
+      lastContactOpen: null,
+      ...overrides,
+    });
+
+    const autoPayload = buildAutomationsPayload(
+      [
+        {
+          id: 'r1',
+          homeId: 'h1',
+          vendor: 'tuya',
+          name: 'Alerte Porte',
+          ruleType: 'automation',
+          enabled: true,
+          matchType: 'all',
+          effectiveTime: null,
+          conditions: [
+            {
+              category: 'device',
+              entityId: 't2',
+              entityName: 'Capteur Porte',
+              code: 'doorcontact_state',
+              operator: '==',
+              value: true,
+              summary: 'Porte ouverte',
+            },
+            {
+              category: 'device',
+              entityId: 'ghost-dev',
+              entityName: 'Fantôme',
+              code: 'switch',
+              operator: '==',
+              value: true,
+              summary: 'Fantôme',
+            },
+          ],
+          actions: [
+            {
+              category: 'device',
+              entityId: 't1',
+              entityName: 'Prise Salon',
+              executor: 'dpIssue',
+              properties: {},
+              summary: 'Allumer',
+            },
+          ],
+          rawPayload: null,
+          syncedAt: '2026-12-20T10:00:00.000Z',
+        },
+        {
+          id: 'r2',
+          homeId: 'h1',
+          vendor: 'tuya',
+          name: 'Vide',
+          ruleType: 'automation',
+          enabled: true,
+          matchType: 'any',
+          effectiveTime: null,
+          conditions: [],
+          actions: [],
+          rawPayload: null,
+          syncedAt: '2026-12-20T10:00:00.000Z',
+        },
+        {
+          id: 'r3',
+          homeId: 'h1',
+          vendor: 'kasa',
+          name: 'Scène OFF',
+          ruleType: 'scene',
+          enabled: false,
+          matchType: 'all',
+          effectiveTime: null,
+          conditions: [],
+          actions: [],
+          rawPayload: null,
+          syncedAt: '2026-12-20T10:00:00.000Z',
+        },
+      ],
+      [
+        mkDev({ id: 't1', name: 'Prise Salon', roomId: 1, isOnline: false, primaryVendor: 'tuya', systems: ['tuya'] }),
+        mkDev({ id: 't2', name: 'Capteur Porte', roomId: 1, isOnline: true, lastBatteryPct: 12, primaryVendor: 'kasa', systems: ['kasa'] }),
+      ],
+      rooms,
+      1,
+      'kasa'
+    );
+    expect(autoPayload.rules.length).toBe(1);
+    expect(autoPayload.rules[0].diagnostics.some((d) => d.kind === 'missing_device')).toBe(true);
+    expect(autoPayload.rules[0].diagnostics.some((d) => d.kind === 'offline_dependency')).toBe(true);
+    expect(autoPayload.rules[0].diagnostics.some((d) => d.kind === 'low_battery_dependency')).toBe(true);
+
+    const allAutos = buildAutomationsPayload(
+      [
+        {
+          id: 'r2',
+          homeId: 'h1',
+          vendor: 'tuya',
+          name: 'Vide',
+          ruleType: 'automation',
+          enabled: true,
+          matchType: 'any',
+          effectiveTime: null,
+          conditions: [],
+          actions: [],
+          rawPayload: null,
+          syncedAt: '2026-12-20T10:00:00.000Z',
+        },
+        {
+          id: 'r3',
+          homeId: 'h1',
+          vendor: 'kasa',
+          name: 'Scène OFF',
+          ruleType: 'scene',
+          enabled: false,
+          matchType: 'all',
+          effectiveTime: null,
+          conditions: [],
+          actions: [],
+          rawPayload: null,
+          syncedAt: '2026-12-20T10:00:00.000Z',
+        },
+      ],
+      [],
+      rooms,
+      null,
+      'all'
+    );
+    expect(allAutos.rules.some((r) => r.diagnostics.some((d) => d.kind === 'empty_rule'))).toBe(true);
+    expect(allAutos.rules.some((r) => r.health === 'disabled')).toBe(true);
   });
 });

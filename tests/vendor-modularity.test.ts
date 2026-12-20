@@ -6,7 +6,14 @@ import {
   getVendorServerPlugin,
   getVendorServerPluginBySlug,
 } from '@/lib/services/vendors';
-import { extractDaikinSummary } from '@/lib/vendors/daikin-display';
+import { extractDaikinSummary, isDaikinHvacDevice } from '@/lib/vendors/daikin-display';
+import {
+  findDuplicateCandidates,
+  mergeDeviceSystems,
+  normalizeMatchText,
+  tokenSimilarity,
+} from '@/lib/vendors/deduplication';
+import { buildDeviceVendorSummaryMap } from '@/lib/vendors/device-summaries';
 import {
   VENDOR_DISPLAY_EXTRACTORS,
   extractVendorDisplaySummary,
@@ -152,5 +159,225 @@ describe('vendor modularity & localized display extractors', () => {
       'es'
     );
     expect(somfySummary?.cover?.state).toBe('closed');
+  });
+
+  it('covers Home Connect & Daikin display extractors, display registry, and summary map', () => {
+    const makeDevice = (overrides: Partial<DeviceRecord> = {}): DeviceRecord => ({
+      id: 'dev_1',
+      name: 'Test Device',
+      customName: null,
+      primaryVendor: 'tuya',
+      systems: ['tuya'],
+      roomId: 1,
+      category: 'other',
+      tuyaCategory: null,
+      productName: null,
+      ipAddress: null,
+      macAddress: null,
+      isOnline: true,
+      isMonitored: true,
+      excludeFromTotals: false,
+      energyMode: 'hybrid',
+      dpConfig: {},
+      lastRawStatus: [],
+      lastSeenAt: '2026-12-20T10:00:00.000Z',
+      lastPowerW: null,
+      lastVoltageV: null,
+      lastAddEleKwh: null,
+      lastTempC: null,
+      lastHumidityPct: null,
+      lastBatteryPct: null,
+      lastContactOpen: null,
+      ...overrides,
+    });
+
+    expect(extractHomeConnectSummary(null)).toBeNull();
+    expect(extractHomeConnectSummary([{ code: 'unrelated', value: 1 }])).toBeNull();
+
+    for (const [opState, powerState, expectedTone] of [
+      ['Run', 'On', 'cyan'],
+      ['DelayedStart', 'On', 'cyan'],
+      ['Pause', 'On', 'amber'],
+      ['Finished', 'On', 'emerald'],
+      ['Ready', 'On', 'slate'],
+      ['ActionRequired', 'On', 'amber'],
+      ['Aborting', 'On', 'amber'],
+      ['Error', 'On', 'rose'],
+      ['Inactive', 'Off', 'slate'],
+      ['Inactive', 'On', 'slate'],
+      [undefined, 'Standby', 'slate'],
+      [undefined, 'On', 'cyan'],
+      [undefined, 'Off', 'slate'],
+    ] as const) {
+      const summary = extractHomeConnectSummary(
+        [
+          { code: 'appliance_type', value: 'Oven' },
+          ...(opState ? [{ code: 'operation_state', value: opState }] : []),
+          { code: 'power_state', value: powerState },
+          { code: 'active_program', value: 'Hot Air' },
+          { code: 'program_progress', value: 50 },
+          { code: 'remaining_seconds', value: 3900 },
+          { code: 'cavity_temp_c', value: 180 },
+          { code: 'fridge_temp_c', value: 4 },
+          { code: 'freezer_temp_c', value: -18 },
+          { code: 'door_state', value: 'Open' },
+        ],
+        'en'
+      );
+      expect(summary?.operationTone).toBe(expectedTone);
+      expect(summary?.doorOpen).toBe(true);
+    }
+
+    const dkDev = makeDevice({
+      id: 'dk1',
+      primaryVendor: 'daikin',
+      lastRawStatus: [
+        { code: 'daikin:unitType', value: 'climateControl' },
+        { code: 'daikin:onOff', value: 'on' },
+        { code: 'daikin:operationMode', value: 'heating' },
+        { code: 'daikin:targetTempC', value: 21 },
+        { code: 'daikin:outdoorTempC', value: 7 },
+        { code: 'daikin:fanSpeed', value: 'fixed' },
+        { code: 'daikin:fanStep', value: 3 },
+        { code: 'daikin:swingVertical', value: 'swing' },
+        { code: 'daikin:swingHorizontal', value: 'stop' },
+        { code: 'daikin:econo', value: true },
+        { code: 'daikin:powerful', value: true },
+        { code: 'daikin:streamer', value: true },
+        { code: 'daikin:todayKwh', value: 4.2 },
+      ],
+    });
+    expect(isDaikinHvacDevice(dkDev)).toBe(true);
+    expect(extractDaikinSummary(dkDev.lastRawStatus, 'en')?.swingLabel).toBe('V:swing');
+    expect(extractDaikinSummary([{ code: 'daikin:fanSpeed', value: 'quiet' }], 'fr')?.fanLabel).toBe(
+      'Silence'
+    );
+    expect(extractDaikinSummary([{ code: 'daikin:fanSpeed', value: 'auto' }], 'fr')?.fanLabel).toBe(
+      'Ventil. Auto'
+    );
+    expect(
+      extractDaikinSummary(
+        [
+          { code: 'daikin:operationMode', value: 'dry' },
+          { code: 'daikin:onOff', value: 'on' },
+        ],
+        'en'
+      )?.modeTone
+    ).toBe('teal');
+
+    const hcDev = makeDevice({
+      id: 'hc1',
+      primaryVendor: 'home_connect',
+      lastRawStatus: [
+        { code: 'appliance_type', value: 'Dishwasher' },
+        { code: 'operation_state', value: 'Run' },
+        { code: 'active_program', value: 'Eco 50°' },
+      ],
+    });
+    const sfDev = makeDevice({
+      id: 'sf1',
+      primaryVendor: 'somfy',
+      tuyaCategory: 'RollerShutter',
+      lastRawStatus: [
+        { code: 'somfy:uiClass', value: 'RollerShutter' },
+        { code: 'core:ClosureState', value: 30 },
+        { code: 'core:RSSILevelState', value: 85 },
+      ],
+    });
+    const xsDev = makeDevice({
+      id: 'xs1',
+      primaryVendor: 'xsense',
+      lastRawStatus: [
+        { code: 'xsense:unitType', value: 'smokeCoDetector' },
+        { code: 'xsense:alarmStatus', value: 'smoke' },
+      ],
+    });
+    const miDev = makeDevice({
+      id: 'mi1',
+      primaryVendor: 'xiaomi',
+      lastRawStatus: [
+        { code: 'xiaomi:unitType', value: 'waterLeakSensor' },
+        { code: 'xiaomi:waterLeak', value: true },
+      ],
+    });
+
+    expect(extractVendorDisplaySummary(dkDev, 'en')?.vendor).toBe('daikin');
+    expect(extractVendorDisplaySummary(hcDev, 'en')?.vendor).toBe('home_connect');
+    expect(extractVendorDisplaySummary(sfDev, 'en')?.vendor).toBe('somfy');
+    expect(extractVendorDisplaySummary(xsDev, 'en')?.vendor).toBe('xsense');
+    expect(extractVendorDisplaySummary(miDev, 'en')?.vendor).toBe('xiaomi');
+    expect(extractVendorDisplaySummary(makeDevice(), 'en')).toBeNull();
+
+    const map = buildDeviceVendorSummaryMap([dkDev, hcDev, sfDev, xsDev, miDev], 'fr');
+    expect(map.size).toBe(5);
+  });
+
+  it('covers cross-vendor deduplication matching and system merging', () => {
+    expect(normalizeMatchText('Éclairage Salon!')).toBe('eclairage salon');
+    expect(tokenSimilarity('', 'test')).toBe(0);
+    expect(tokenSimilarity('Lampe de Salon', 'Lampe Salon')).toBeGreaterThanOrEqual(0.8);
+    expect(mergeDeviceSystems(['tuya'], 'google_home', 'tuya')).toContain('google_home');
+
+    const rooms = [
+      {
+        id: 1,
+        name: 'Salon',
+        icon: 'Sofa',
+        color: '#3b82f6',
+        targetTempMin: 19,
+        targetTempMax: 22,
+        targetHumidityMin: 40,
+        targetHumidityMax: 60,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      {
+        id: 2,
+        name: 'Cuisine',
+        icon: 'Utensils',
+        color: '#10b981',
+        targetTempMin: 19,
+        targetTempMax: 22,
+        targetHumidityMin: 40,
+        targetHumidityMax: 60,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+    const mk = (overrides: Partial<DeviceRecord> & { id: string; name: string }): DeviceRecord => ({
+      customName: null,
+      primaryVendor: 'tuya',
+      systems: ['tuya'],
+      roomId: 1,
+      category: 'other',
+      tuyaCategory: null,
+      productName: null,
+      ipAddress: null,
+      macAddress: null,
+      isOnline: true,
+      isMonitored: true,
+      excludeFromTotals: false,
+      energyMode: 'hybrid',
+      dpConfig: {},
+      lastRawStatus: null,
+      lastSeenAt: '2026-12-20T10:00:00.000Z',
+      lastPowerW: null,
+      lastVoltageV: null,
+      lastAddEleKwh: null,
+      lastTempC: null,
+      lastHumidityPct: null,
+      lastBatteryPct: null,
+      lastContactOpen: null,
+      ...overrides,
+    });
+    const devices = [
+      mk({ id: 't1', name: 'Prise Salon', roomId: 1, primaryVendor: 'tuya', systems: ['tuya'] }),
+      mk({ id: 'g1', name: 'Prise Salon', roomId: 1, primaryVendor: 'google_home', systems: ['google_home'] }),
+      mk({ id: 't2', name: 'Cafetière', roomId: 2, primaryVendor: 'kasa', systems: ['kasa'] }),
+      mk({ id: 'g2', name: 'Cafetière', roomId: 1, primaryVendor: 'google_home', systems: ['google_home'] }),
+      mk({ id: 't3', name: 'Lampe Bureau Chaude', roomId: 1, primaryVendor: 'tuya', systems: ['tuya'] }),
+      mk({ id: 'g3', name: 'Lampe Bureau Chaude LED', roomId: 2, primaryVendor: 'google_home', systems: ['google_home'] }),
+    ];
+    const dupes = findDuplicateCandidates(devices, rooms);
+    expect(dupes.length).toBeGreaterThanOrEqual(2);
+    expect(dupes[0].confidence).toBe('high');
   });
 });

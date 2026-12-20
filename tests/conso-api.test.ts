@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addDaysYmd,
   getScheduledStartMinutesParis,
+  loadEffectiveConsoApiConfig,
   shouldRunScheduledConsoApiSync,
 } from '@/lib/services/vendors/conso-api-sync';
 import {
@@ -218,5 +219,58 @@ describe('conso-api client helpers & parsers', () => {
     expect(parseRetryAfterMs(new Date(baseNow + 90_000).toUTCString(), baseNow)).toBe(90_000);
 
     expect(addDaysYmd('2026-11-24', -1)).toBe('2026-11-23');
+  });
+
+  it('covers deterministic Paris schedule jitter, cooldown, partial curve & demo config loading', async () => {
+    expect(getScheduledStartMinutesParis(null)).toBe(8 * 60 + 17);
+    expect(getScheduledStartMinutesParis('12345678901234')).toBeGreaterThanOrEqual(8 * 60 + 13);
+    expect(getScheduledStartMinutesParis('12345678901234') % 60).not.toBe(0);
+    expect(addDaysYmd('2026-12-20', -1)).toBe('2026-12-19');
+    expect(
+      shouldRunScheduledConsoApiSync({
+        now: new Date('2026-12-20T05:00:00.000Z'),
+        hasYesterdayDaily: false,
+        hasYesterdayLoadCurve: false,
+        prm: '12345678901234',
+      }).shouldRun
+    ).toBe(false);
+    expect(
+      shouldRunScheduledConsoApiSync({
+        now: new Date('2026-12-20T12:00:00.000Z'),
+        hasYesterdayDaily: true,
+        hasYesterdayLoadCurve: true,
+        prm: '12345678901234',
+      }).shouldRun
+    ).toBe(false);
+    expect(
+      shouldRunScheduledConsoApiSync({
+        now: new Date('2026-12-20T12:00:00.000Z'),
+        hasYesterdayDaily: false,
+        hasYesterdayLoadCurve: false,
+        prm: '12345678901234',
+        dailyAttemptsDate: '2026-12-20',
+        dailyAttemptsCount: 2,
+      }).shouldRun
+    ).toBe(false);
+    expect(
+      shouldRunScheduledConsoApiSync({
+        now: new Date('2026-12-20T12:00:00.000Z'),
+        hasYesterdayDaily: false,
+        hasYesterdayLoadCurve: false,
+        cooldownUntil: '2026-12-20T18:00:00.000Z',
+        prm: '12345678901234',
+      }).shouldRun
+    ).toBe(false);
+    expect(
+      shouldRunScheduledConsoApiSync({
+        now: new Date('2026-12-20T12:00:00.000Z'),
+        hasYesterdayDaily: true,
+        hasYesterdayLoadCurve: false,
+        dailyAttemptsDate: '2026-12-20',
+        dailyAttemptsCount: 1,
+        prm: '12345678901234',
+      }).shouldRun
+    ).toBe(false);
+    expect((await loadEffectiveConsoApiConfig(null)).source).toBe('db');
   });
 });

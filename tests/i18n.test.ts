@@ -11,6 +11,13 @@ import {
   translate,
   type TranslationKey,
 } from '@/lib/i18n';
+import {
+  formatDateTime as formatDateTimeClient,
+  formatNumber as formatNumberClient,
+  getIntlLocale as getIntlLocaleClient,
+  interpolateTranslation,
+  loadDictionaryClient,
+} from '@/lib/i18n/client';
 
 function extractPlaceholders(str: string): string[] {
   return [...str.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]).sort();
@@ -50,5 +57,23 @@ describe('i18n 5-language support (en, fr, es, de, it)', () => {
     expect(formatDateTime('en', null)).toBe('—');
     expect(formatNumber('fr', NaN)).toBe('—');
     expect(formatNumber('en', 12.345, { maximumFractionDigits: 1 })).toBe('12.3');
+  });
+
+  it('covers client-side formatters, interpolation, and dynamic dictionary loaders', async () => {
+    expect(getIntlLocaleClient('fr')).toBe('fr-FR');
+    expect(interpolateTranslation('Hello {name} {missing}', { name: 'Ana' })).toBe(
+      'Hello Ana {missing}'
+    );
+    expect(interpolateTranslation('Plain')).toBe('Plain');
+    expect(formatDateTimeClient('fr', null)).toBe('—');
+    expect(formatDateTimeClient('fr', 'bad-date')).toBe('bad-date');
+    expect(formatDateTimeClient('fr', new Date('2026-11-20T12:00:00Z'))).toContain('2026');
+    expect(formatNumberClient('fr', Number.NaN)).toBe('—');
+    expect(formatNumberClient('en', 1234.5)).toContain('1,234');
+
+    for (const loc of ['fr', 'en', 'es', 'de', 'it'] as const) {
+      const dict = await loadDictionaryClient(loc);
+      expect(Object.keys(dict).length).toBeGreaterThan(100);
+    }
   });
 });

@@ -383,4 +383,24 @@ describe('vendor API routes: OAuth, auth, config, sync & disconnect (Demo Mode)'
       expect(res.status).toBe(200);
     }
   });
+
+  it('covers Daikin OAuth exchange redirect URI validation and Xiaomi auth error paths', async () => {
+    vi.stubEnv('DAIKIN_CLIENT_ID', 'dk-id');
+    vi.stubEnv('DAIKIN_CLIENT_SECRET', 'dk-sec');
+    expect((await dkOAuthExchange.POST(new Request('https://app.example.com/api/vendors/daikin/oauth/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ input: 'https://app.example.com/cb?code=abc', redirectUri: 'https://evil.example.com/cb' }),
+    }))).status).toBe(400);
+    expect((await dkOAuthExchange.POST(new Request('https://app.example.com/api/vendors/daikin/oauth/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ input: 'https://app.example.com/cb?code=abc', redirectUri: 'not-a-url' }),
+    }))).status).toBe(400);
+    expect((await dkOAuthExchange.POST(new Request('https://app.example.com/api/vendors/daikin/oauth/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ input: '' }),
+    }))).status).toBe(400);
+
+    expect((await xiaomiLogin.POST(new Request('https://x/api/vendors/xiaomi/auth/login', { method: 'POST', body: JSON.stringify({}) }))).status).toBe(400);
+    expect((await xiaomiQrPoll.POST(new Request('https://x/api/vendors/xiaomi/auth/qr/poll', { method: 'POST', body: JSON.stringify({ qrStateToken: 'invalid-token' }) }))).status).toBe(200);
+  });
 });

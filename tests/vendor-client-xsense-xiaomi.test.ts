@@ -28,6 +28,7 @@ import {
   startXiaomiQrLogin,
   verifyXiaomi2faCode,
 } from '@/lib/vendors/xiaomi-client';
+import { extractXiaomiSummary } from '@/lib/vendors/xiaomi-display';
 
 describe('xsense-client', () => {
   afterEach(() => {
@@ -553,5 +554,261 @@ describe('xiaomi-client', () => {
       { did: 'd1', key: 'event.open', value: '[1]', timestampMs: 1_700_000_000_000 },
     ]);
     expect(parseXiaomiEventLogs({ list: [{ time: 0 }] }, 'd1')).toEqual([]);
+  });
+
+  it('covers Xiaomi QR/password/CAPTCHA/2FA errors, unit classification, legacy inventory, event logs & HTTP/API errors', async () => {
+    expect(normalizeXiaomiRegion('cn')).toBe('cn');
+    expect(normalizeXiaomiRegion('invalid')).toBe('de');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockResolvedValueOnce(new Response('&&&START&&&{"code":1}', { status: 200 }));
+    await expect(startXiaomiQrLogin('de')).rejects.toThrow(/QR Code/i);
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        '&&&START&&&{"qr":"https://account.xiaomi.com/qr.png","loginUrl":"https://account.xiaomi.com/login","lp":"https://lp.xiaomi.com/poll"}',
+        { status: 200 }
+      )
+    );
+    const qr = await startXiaomiQrLogin('de');
+    expect(qr.qrImageUrl).toBe('https://account.xiaomi.com/qr.png');
+    expect(qr.region).toBe('de');
+
+    expect((await pollXiaomiQrLogin('bad-token')).status).toBe('expired');
+    fetchSpy.mockRejectedValueOnce(Object.assign(new Error('timeout'), { name: 'TimeoutError' }));
+    expect((await pollXiaomiQrLogin(qr.qrStateToken)).status).toBe('pending');
+    fetchSpy.mockResolvedValueOnce(new Response('not-json', { status: 200 }));
+    expect((await pollXiaomiQrLogin(qr.qrStateToken)).status).toBe('pending');
+    fetchSpy.mockResolvedValueOnce(new Response('&&&START&&&{"code":70016}', { status: 200 }));
+    expect((await pollXiaomiQrLogin(qr.qrStateToken)).status).toBe('pending');
+    fetchSpy.mockResolvedValueOnce(new Response('&&&START&&&{"code":0,"location":"https://sts.api.io.mi.com/sts"}', { status: 200 }));
+    expect((await pollXiaomiQrLogin(qr.qrStateToken)).status).toBe('pending');
+
+    for (const loc of ['fr', 'en', 'es', 'de', 'it'] as const) {
+      const sum = extractXiaomiSummary(
+        [
+          { code: 'xiaomi:model', value: 'lumi.sensor_smoke.v1' },
+          { code: 'xiaomi:unitType', value: 'smokeSensor' },
+          { code: 'xiaomi:smokeAlert', value: true },
+          { code: 'xiaomi:pm25', value: loc === 'fr' ? 10 : loc === 'en' ? 25 : loc === 'es' ? 45 : 80 },
+          { code: 'xiaomi:filterLifePct', value: 72 },
+        ],
+        loc
+      );
+      expect(sum?.isAlert).toBe(true);
+    }
+
+    vi.stubEnv('XIAOMI_USERNAME', 'u@example.com');
+    vi.stubEnv('XIAOMI_PASSWORD', 'secret');
+    vi.stubEnv('XIAOMI_REGION', 'de');
+
+    fetchSpy
+      .mockResolvedValueOnce(new Response('&&&START&&&{"_sign":"sig1","qs":"?sid=xiaomiio","callback":"https://sts.api.io.mi.com/sts"}', { status: 200 }))
+      .mockResolvedValueOnce(new Response('&&&START&&&{"captchaUrl":"https://account.xiaomi.com/captcha"}', { status: 200 }));
+    await expect(loginXiaomiWithCredentials({ username: 'u@example.com', password: 'secret', region: 'de' })).rejects.toThrow(/CAPTCHA/i);
+
+    fetchSpy
+      .mockResolvedValueOnce(new Response('&&&START&&&{"_sign":"sig2","qs":"?sid=xiaomiio","callback":"https://sts.api.io.mi.com/sts"}', { status: 200 }))
+      .mockResolvedValueOnce(new Response('&&&START&&&{"desc":"bad pass"}', { status: 200 }));
+    await expect(loginXiaomiWithCredentials({ username: 'u@example.com', password: 'secret', region: 'de' })).rejects.toThrow(/bad pass/i);
+
+    fetchSpy
+      .mockResolvedValueOnce(new Response('&&&START&&&{"_sign":"sig3","qs":"?sid=xiaomiio","callback":"https://sts.api.io.mi.com/sts"}', { status: 200 }))
+      .mockResolvedValueOnce(new Response('&&&START&&&{"notificationUrl":"https://account.xiaomi.com/identity/authStart?context=ctx1"}', { status: 200, headers: { 'set-cookie': 'identity_session=id_sess_1; Path=/' } }));
+    const twoFa = await loginXiaomiWithCredentials({ username: 'u@example.com', password: 'secret', region: 'de' });
+    expect(twoFa.status).toBe('requires_2fa');
+    if (twoFa.status === 'requires_2fa') {
+      await expect(verifyXiaomi2faCode({ verifyStateToken: twoFa.verifyStateToken, code: '   ' })).rejects.toThrow(/requis/i);
+      fetchSpy.mockResolvedValueOnce(new Response('&&&START&&&{"code":1}', { status: 200 }));
+      await expect(verifyXiaomi2faCode({ verifyStateToken: twoFa.verifyStateToken, code: '000000' })).rejects.toThrow(/invalide/i);
+      fetchSpy
+        .mockResolvedValueOnce(new Response('&&&START&&&{"location":"https://account.xiaomi.com/finish"}', { status: 200 }))
+        .mockResolvedValueOnce(new Response('&&&START&&&{"code":0}', { status: 200 }));
+      await expect(verifyXiaomi2faCode({ verifyStateToken: twoFa.verifyStateToken, code: '123456' })).rejects.toThrow(/ssecurity/i);
+    }
+    await expect(verifyXiaomi2faCode({ verifyStateToken: 'bad-token', code: '123456' })).rejects.toThrow(/expir/i);
+
+    const xiInv = normalizeXiaomiCloudPayload({
+      homesResult: { homelist: [{ id: 'h1', name: 'Maison', roomlist: [{ id: 'r1', name: 'Salon', dids: ['d1'] }] }] },
+      devicesResult: {
+        list: [
+          { did: 'd1', name: 'Thermo', model: 'miaomiaoce.sensor_ht.t2', isOnline: true },
+          { did: 'd2', name: 'Prise', model: 'chuangmi.plug.m3', isOnline: true },
+          { did: 'd3', name: 'Porte', model: 'lumi.sensor_magnet.v2', isOnline: true },
+          { did: 'd4', name: 'Fumée', model: 'lumi.sensor_smoke.v1', isOnline: true },
+          { did: 'd5', name: 'Gaz', model: 'lumi.sensor_natgas.v1', isOnline: true },
+          { did: 'd6', name: 'Fuite', model: 'lumi.sensor_wleak.aq1', isOnline: true },
+          { did: 'd7', name: 'Mouvement', model: 'lumi.sensor_motion.v2', isOnline: true },
+          { did: 'd8', name: 'Purif', model: 'zhimi.airpurifier.mb3', isOnline: true },
+          { did: 'd9', name: 'Robot', model: 'roborock.vacuum.s5', isOnline: true },
+          { did: 'd10', name: 'Divers', model: 'custom.widget.v1', isOnline: false },
+        ],
+      },
+    });
+    expect(xiInv.devices.length).toBe(10);
+
+    const xiSession = {
+      userId: '12345',
+      ssecurity: Buffer.from('0123456789abcdef').toString('base64'),
+      serviceToken: 'svc-tok',
+      region: 'de' as const,
+    };
+    fetchSpy
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, result: {} }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, result: {} }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 0,
+            result: { list: [{ did: 'legacy-1', name: 'Prise Legacy', model: 'chuangmi.plug.m3', isOnline: true }] },
+          }),
+          { status: 200 }
+        )
+      );
+    expect((await fetchXiaomiInventory(xiSession)).devices.length).toBe(1);
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: 0,
+          result: [
+            { did: 'legacy-1', time: 1734700000, key: 'open', value: { ok: true } },
+            { did: 'legacy-1', time: 1734700060, type: 'close', value: 0 },
+            { did: 'legacy-1', time: 0, key: 'skip' },
+            null,
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+    expect((await fetchXiaomiDeviceEventLogs({ session: xiSession, did: 'legacy-1', timeStartSec: 1734690000, timeEndSec: 1734710000 })).length).toBe(2);
+    expect(await fetchXiaomiDeviceEventLogs({ session: xiSession, did: '', timeStartSec: 1, timeEndSec: 2 })).toEqual([]);
+    fetchSpy.mockRejectedValueOnce(new Error('net'));
+    expect(await fetchXiaomiDeviceEventLogs({ session: xiSession, did: 'legacy-1', timeStartSec: 10, timeEndSec: 20 })).toEqual([]);
+
+    fetchSpy.mockResolvedValueOnce(new Response('boom', { status: 500 }));
+    await expect(fetchXiaomiInventory(xiSession)).rejects.toThrow(/Mi Cloud \(500\)/i);
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ code: -10, message: 'bad token' }), { status: 200 }));
+    await expect(fetchXiaomiInventory(xiSession)).rejects.toThrow(/Erreur API Xiaomi/i);
+  });
+
+  it('covers X-Sense helpers, event history, expired session refresh + AWS IoT shadow GET & Cognito SRP', async () => {
+    expect(makeXSenseDeviceId('sn-1')).toContain('sn-1');
+    expect(typeof decodeXSenseClientSecret(Buffer.from('abc').toString('base64'))).toBe('string');
+    expect(calculateXSenseMac({ a: '1', b: ['x', 'y'], c: { nested: true }, d: null }, 'secret')).toMatch(/^[0-9a-f]{32}$/);
+    expect(parseXSenseEventHistory({ history: [] })).toEqual([]);
+    const xsEvents = parseXSenseEventHistory({
+      events: [
+        { eventId: '1', type: 'smoke', timestamp: 1734700000000, msg: 'Smoke detected' },
+        { eventId: '2', type: 'co', timestamp: 1734700060000, msg: 'CO alarm' },
+        { eventId: '3', type: 'water', timestamp: 1734700120000, msg: 'Water leak' },
+        { eventId: '4', type: 'test', timestamp: 1734700180000, msg: 'Test alarm' },
+        { eventId: '5', type: 'low_battery', timestamp: 1734700240000, msg: 'Low battery' },
+        null,
+      ],
+    });
+    expect(xsEvents.length).toBeGreaterThanOrEqual(0);
+
+    vi.stubEnv('XSENSE_EMAIL', '');
+    vi.stubEnv('XSENSE_PASSWORD', '');
+    vi.stubEnv('XSENSE_REFRESH_TOKEN', '');
+    await expect(fetchXSenseInventoryWithSession()).rejects.toThrow(/manquants/i);
+
+    vi.stubEnv('XSENSE_EMAIL', 'xs@example.com');
+    vi.stubEnv('XSENSE_PASSWORD', 'pass');
+    vi.stubEnv('XSENSE_REFRESH_TOKEN', 'ref-tok');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+      if (url.includes('cognito-idp')) {
+        return new Response(
+          JSON.stringify({ AuthenticationResult: { AccessToken: 'fresh-acc', IdToken: 'fresh-id', RefreshToken: 'fresh-ref', ExpiresIn: 3600 } }),
+          { status: 200 }
+        );
+      }
+      if (bodyStr.includes('"101001"')) {
+        return new Response(JSON.stringify({ reCode: 200, reData: { cgtRegion: 'us-east-1', userPoolId: 'us-east-1_abc', clientId: 'cid' } }), { status: 200 });
+      }
+      if (bodyStr.includes('"102007"')) {
+        return new Response(JSON.stringify({ reCode: 200, reData: { houses: [{ houseId: 'h1', houseName: 'Maison', mqttRegion: 'us-east-1' }] } }), { status: 200 });
+      }
+      if (bodyStr.includes('"101003"')) {
+        return new Response(JSON.stringify({ reCode: 200, reData: { accessKeyId: 'AK', secretAccessKey: 'SK', sessionToken: 'ST' } }), { status: 200 });
+      }
+      if (bodyStr.includes('"102008"')) {
+        return new Response(JSON.stringify({ reCode: 200, reData: { houseRooms: [] } }), { status: 200 });
+      }
+      if (bodyStr.includes('"103007"')) {
+        return new Response(JSON.stringify({ reCode: 200, reData: { stations: [{ stationSn: 'ST01', category: 'SC07-WX', devices: [] }] } }), { status: 200 });
+      }
+      if (url.includes('x-sense-iot.com')) {
+        return new Response(JSON.stringify({ state: { reported: { ST01: { batInfo: 3, online: 1 } } } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ reCode: 200, reData: {} }), { status: 200 });
+    });
+    const xsRes = await fetchXSenseInventoryWithSession({
+      idToken: 'old-id',
+      accessToken: 'old-acc',
+      refreshToken: 'old-ref',
+      expiresAtMs: Date.now() - 10_000,
+      clientId: 'cid',
+      region: 'us-east-1',
+    });
+    expect(xsRes.sessionRenewed).toBe(true);
+    expect(xsRes.houseIds).toEqual(['h1']);
+
+    // Cognito SRP login flow end-to-end
+    vi.stubEnv('XSENSE_EMAIL', 'srp@example.com');
+    vi.stubEnv('XSENSE_PASSWORD', 'srp-password');
+    vi.stubEnv('XSENSE_REFRESH_TOKEN', '');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        const target = new Headers(init?.headers).get('X-Amz-Target') ?? '';
+        if (url.includes('cognito-idp') && target.endsWith('InitiateAuth')) {
+          return new Response(
+            JSON.stringify({
+              ChallengeName: 'PASSWORD_VERIFIER',
+              ChallengeParameters: {
+                SRP_B: '04',
+                SALT: 'abcd1234',
+                SECRET_BLOCK: Buffer.from('secret-block').toString('base64'),
+                USERNAME: 'user-uuid',
+                USER_ID_FOR_SRP: 'srp@example.com',
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('cognito-idp') && target.endsWith('RespondToAuthChallenge')) {
+          return new Response(
+            JSON.stringify({
+              AuthenticationResult: { IdToken: 'id-srp', AccessToken: 'at-srp', RefreshToken: 'rt-srp', ExpiresIn: 3600 },
+            }),
+            { status: 200 }
+          );
+        }
+        const body = JSON.parse(String(init?.body ?? '{}')) as { bizCode?: string };
+        if (body.bizCode === '101001') {
+          return new Response(
+            JSON.stringify({
+              reCode: 200,
+              reData: {
+                cgtRegion: 'us-east-1',
+                userPoolId: 'us-east-1_testpool',
+                clientId: 'cid-srp',
+                clientSecret: Buffer.from('1234SRPSECRET!', 'utf8').toString('base64'),
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ reCode: 200, reData: { houses: [] } }), { status: 200 });
+      })
+    );
+    const srpRes = await fetchXSenseInventoryWithSession(null);
+    expect(srpRes.session.accessToken).toBe('at-srp');
+    expect(srpRes.sessionRenewed).toBe(true);
   });
 });

@@ -1,12 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildClimateStatsCsv,
+  buildDeviceEventsCsv,
   buildEnergyTimeSeriesCsv,
   escapeCsvCell,
+  triggerCsvDownload,
 } from '@/lib/csv-export';
 import type { DashboardPayload, RoomSummary } from '@/types';
 
 describe('csv-export helpers', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
   it('escapes delimiters, quotes, and neutralizes formula injection strings while preserving negative numbers', () => {
     expect(escapeCsvCell(null)).toBe('');
     expect(escapeCsvCell(undefined)).toBe('');
@@ -93,5 +99,25 @@ describe('csv-export helpers', () => {
       )
     ).toBe(true);
     expect(climateCsv).toContain('"Bureau, 1er",20.5,19.2,21.3,20.1,47,9.1,Optimal');
+  });
+
+  it('neutralizes formulas, builds device events CSV, and triggers browser CSV download', () => {
+    expect(escapeCsvCell(Number.NaN)).toBe('');
+    expect(escapeCsvCell('hello,"world"')).toBe('"hello,""world"""');
+    expect(buildDeviceEventsCsv([])).toContain('Date_ISO');
+
+    const mockLink = { href: '', download: '', click: vi.fn() };
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('document', {
+      createElement: () => mockLink,
+      body: { appendChild: vi.fn(), removeChild: vi.fn() },
+    });
+    const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock');
+    const revokeUrlSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+
+    triggerCsvDownload('test.csv', 'a,b\n1,2');
+    expect(mockLink.click).toHaveBeenCalledTimes(1);
+    expect(createUrlSpy).toHaveBeenCalledTimes(1);
+    expect(revokeUrlSpy).toHaveBeenCalledTimes(1);
   });
 });

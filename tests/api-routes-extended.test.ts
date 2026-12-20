@@ -22,6 +22,14 @@ import { SESSION_COOKIE_NAME, createSessionToken } from '@/lib/auth';
 import { getDemoState } from '@/lib/demo-store';
 import { POST as logoutPost } from '@/app/api/auth/logout/route';
 import { GET as backupExportGet } from '@/app/api/backup/export/route';
+import { POST as backupImportPost } from '@/app/api/backup/import/route';
+import { DELETE as devicesDelete } from '@/app/api/devices/route';
+import { exportBackupArchive } from '@/lib/backup-service';
+import {
+  bulkMergeDevices,
+  bulkToggleDeviceSystemTag,
+  createManualDevice,
+} from '@/lib/data-service';
 import {
   DELETE as linksDelete,
   POST as linksPost,
@@ -294,5 +302,58 @@ describe('extended API routes: logout, backup export, cron collect, rooms sync, 
       })
     );
     expect(missingDevice.status).toBe(404);
+  });
+
+  it('covers bulk device-links actions, demo edge cases & /api/backup/import dryRun/invalid archive', async () => {
+    mockCookiesMap.set(SESSION_COOKIE_NAME, createSessionToken());
+
+    expect((await linksPost(new Request('https://x/api/devices/links', { method: 'POST', body: JSON.stringify({ action: 'unknown' }) }))).status).toBe(400);
+    expect((await linksPost(new Request('https://x/api/devices/links', { method: 'POST', body: JSON.stringify({ action: 'toggle_system' }) }))).status).toBe(400);
+    expect((await linksPost(new Request('https://x/api/devices/links', { method: 'POST', body: JSON.stringify({ action: 'toggle_system', deviceId: 'missing-id', vendor: 'kasa', enabled: true }) }))).status).toBe(404);
+    expect((await linksPost(new Request('https://x/api/devices/links', { method: 'POST', body: JSON.stringify({ action: 'bulk_toggle_system', deviceIds: [] }) }))).status).toBe(400);
+    expect((await linksPost(new Request('https://x/api/devices/links', { method: 'POST', body: JSON.stringify({ action: 'merge' }) }))).status).toBe(400);
+    expect((await linksPost(new Request('https://x/api/devices/links', { method: 'POST', body: JSON.stringify({ action: 'merge', targetDeviceId: 'missing-a', sourceDeviceId: 'missing-b' }) }))).status).toBe(404);
+    expect((await linksPost(new Request('https://x/api/devices/links', { method: 'POST', body: JSON.stringify({ action: 'bulk_merge', pairs: [] }) }))).status).toBe(400);
+    expect((await linksDelete(new Request('https://x/api/devices/links?deviceId=only', { method: 'DELETE' }))).status).toBe(400);
+
+    const d1 = await createManualDevice({ name: 'Link A', primaryVendor: 'tuya', category: 'power' });
+    const d2 = await createManualDevice({ name: 'Link B', primaryVendor: 'somfy', category: 'power' });
+    expect((await linksPost(new Request('https://x/api/devices/links', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'bulk_toggle_system', deviceIds: [d1.id], vendor: 'kasa', enabled: true }),
+    }))).status).toBe(200);
+    expect((await linksPost(new Request('https://x/api/devices/links', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'bulk_merge', pairs: [{ targetDeviceId: d1.id, sourceDeviceId: d2.id }] }),
+    }))).status).toBe(200);
+    expect((await devicesDelete(new Request(`https://x/api/devices?id=${d1.id}`, { method: 'DELETE' }))).status).toBe(200);
+
+    const dt1 = await createManualDevice({ name: 'Toggle 1', primaryVendor: 'tuya', category: 'power' });
+    const dt2 = await createManualDevice({ name: 'Toggle 2', primaryVendor: 'kasa', category: 'power' });
+    const resAdd = await bulkToggleDeviceSystemTag({ deviceIds: [dt1.id, 'missing-dev'], vendor: 'kasa', enabled: true });
+    expect(resAdd.updatedCount).toBe(1);
+    expect(resAdd.notFoundCount).toBe(1);
+    expect((await bulkToggleDeviceSystemTag({ deviceIds: [dt1.id], vendor: 'kasa', enabled: true })).alreadySetCount).toBe(1);
+    const resRem = await bulkToggleDeviceSystemTag({ deviceIds: [dt1.id, dt2.id, 'missing-dev'], vendor: 'kasa', enabled: false });
+    expect(resRem.updatedCount).toBe(1);
+    expect(resRem.skippedPrimaryCount).toBe(1);
+    expect((await bulkToggleDeviceSystemTag({ deviceIds: [dt1.id], vendor: 'kasa', enabled: false })).alreadySetCount).toBe(1);
+    const resMergeSkip = await bulkMergeDevices({
+      pairs: [
+        { targetDeviceId: dt1.id, sourceDeviceId: dt1.id },
+        { targetDeviceId: 'missing', sourceDeviceId: dt2.id },
+      ],
+    });
+    expect(resMergeSkip.mergedCount).toBe(0);
+
+    const exported = await exportBackupArchive({ metricsRange: 'none', includeEncryptedSessions: false });
+    const dryForm = new FormData();
+    dryForm.append('file', new File([new Uint8Array(exported.buffer)], 'backup.json.gz', { type: 'application/gzip' }));
+    dryForm.append('dryRun', 'true');
+    expect((await backupImportPost(new Request('https://app.example.com/api/backup/import', { method: 'POST', body: dryForm }))).status).toBe(200);
+
+    const badForm = new FormData();
+    badForm.append('file', new File([Buffer.from('not-gzip')], 'bad.gz', { type: 'application/gzip' }));
+    expect((await backupImportPost(new Request('https://app.example.com/api/backup/import', { method: 'POST', body: badForm }))).status).toBe(400);
   });
 });

@@ -1,5 +1,10 @@
 import zlib from 'node:zlib';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setDbForTesting, type AppDatabase } from '@/db';
+import * as schema from '@/db/schema';
+import { BACKUP_FORMAT, BACKUP_VERSION, type BackupArchiveV1 } from '@/lib/backup-parser';
 import {
   computeBackupDataSha256,
   exportBackupArchive,
@@ -8,6 +13,12 @@ import {
   previewBackupArchive,
 } from '@/lib/backup-service';
 import { getDemoState } from '@/lib/demo-store';
+import {
+  ensureSchemaInitialized,
+  resetSchemaInitCache,
+  resetSeedCheckCache,
+} from '@/lib/services/shared';
+import type { DeviceRecord } from '@/types';
 
 describe('backup-service Gzip export, preview, and restore', () => {
   beforeEach(() => {
@@ -16,6 +27,10 @@ describe('backup-service Gzip export, preview, and restore', () => {
   });
 
   afterEach(() => {
+    setDbForTesting(null);
+    resetSchemaInitCache();
+    resetSeedCheckCache();
+    (globalThis as Record<string, unknown>).__tuyaDemoState = undefined;
     vi.unstubAllEnvs();
   });
 
@@ -225,4 +240,317 @@ describe('backup-service Gzip export, preview, and restore', () => {
     expect(mergeRes.imported.deviceEvents).toBe(0);
     expect(getDemoState().deviceEvents.length).toBe(initialCount);
   });
+
+  it('covers Demo & PGlite backup import branches (empty replace, encrypted sessions, colliding room ID, meterReadings, collectionLogs)', async () => {
+    const makeDevice = (overrides: Partial<DeviceRecord> & { id: string; name: string }): DeviceRecord => ({
+      customName: null,
+      primaryVendor: 'tuya',
+      systems: ['tuya'],
+      roomId: 1,
+      category: 'power',
+      tuyaCategory: 'cz',
+      productName: null,
+      ipAddress: null,
+      macAddress: null,
+      isOnline: true,
+      isMonitored: true,
+      excludeFromTotals: false,
+      energyMode: 'hybrid',
+      dpConfig: {},
+      lastRawStatus: null,
+      lastSeenAt: '2026-12-20T10:00:00.000Z',
+      lastPowerW: null,
+      lastVoltageV: null,
+      lastAddEleKwh: null,
+      lastTempC: null,
+      lastHumidityPct: null,
+      lastBatteryPct: null,
+      lastContactOpen: null,
+      ...overrides,
+    });
+    const makeArchive = (data: BackupArchiveV1['data']): Buffer => {
+      const archive: BackupArchiveV1 = {
+        format: BACKUP_FORMAT,
+        version: BACKUP_VERSION,
+        exportedAt: '2026-12-20T10:00:00.000Z',
+        sourceMode: 'live',
+        options: {
+          includeMetrics: true,
+          metricsRange: 'all',
+          includeEncryptedSessions: true,
+        },
+        integrity: {
+          algorithm: 'sha256',
+          dataSha256: computeBackupDataSha256(data),
+        },
+        stats: {
+          rooms: data.rooms.length,
+          devices: data.devices.length,
+          deviceVendorLinks: data.deviceVendorLinks.length,
+          tariffPeriods: data.tariffPeriods.length,
+          automations: data.automations.length,
+          vendorConnections: data.vendorConnections.length,
+          encryptedSessionsCount: data.vendorConnections.filter((v) => v.accessToken || v.refreshToken).length,
+          metricReadings: data.metricReadings.length,
+          deviceEvents: data.deviceEvents?.length ?? 0,
+          collectionLogs: data.collectionLogs.length,
+          metricsDateMin: data.metricReadings[0]?.recordedAt ?? null,
+          metricsDateMax: data.metricReadings[data.metricReadings.length - 1]?.recordedAt ?? null,
+        },
+        data,
+      };
+      return Buffer.from(JSON.stringify(archive), 'utf8');
+    };
+
+    const emptyBuf = makeArchive({
+      rooms: [],
+      devices: [],
+      deviceVendorLinks: [],
+      tariffPeriods: [],
+      automations: [],
+      vendorConnections: [
+        {
+          vendor: 'tuya',
+          mode: 'weird_custom_mode',
+          status: 'connected',
+          accessToken: 'tok',
+          refreshToken: null,
+          tokenExpiresAt: null,
+          config: {},
+          lastSyncedAt: null,
+          lastError: null,
+        },
+      ],
+      metricReadings: [],
+      meterReadings: [],
+      deviceEvents: [],
+      collectionLogs: [],
+    });
+    const demoRepNoMetrics = await importBackupArchive(emptyBuf, {
+      mode: 'replace',
+      importMetrics: false,
+    });
+    expect(demoRepNoMetrics.targetMode).toBe('demo');
+
+    const fullData: BackupArchiveV1['data'] = {
+      rooms: [
+        {
+          id: 10,
+          name: 'Pièce A',
+          icon: 'Home',
+          color: '#10b981',
+          targetTempMin: 19,
+          targetTempMax: 22,
+          targetHumidityMin: 40,
+          targetHumidityMax: 60,
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+      devices: [makeDevice({ id: 'bk_dev_1', name: 'Bk Dev 1', roomId: 10 })],
+      deviceVendorLinks: [
+        {
+          id: 1,
+          deviceId: 'bk_dev_1',
+          vendor: 'tuya',
+          externalId: 'ext_1',
+          externalName: 'Ext 1',
+          isPrimaryTelemetry: true,
+          linkedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+      tariffPeriods: [
+        {
+          id: 1,
+          label: 'Tarif Backup',
+          startDate: '2026-01-01',
+          endDate: null,
+          mode: 'BASE',
+          baseRateEur: 0.22,
+          hpRateEur: null,
+          hcRateEur: null,
+          hcSlots: [],
+          tempoConfig: null,
+          monthlySubscriptionEur: 12,
+          vatRatePct: 20,
+          subscriptionVatRatePct: 5.5,
+          exciseRateEur: 0,
+          contributions: [],
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      automations: [
+        {
+          id: 'auto_1',
+          homeId: 'h1',
+          vendor: 'tuya',
+          name: 'Rule 1',
+          ruleType: 'automation',
+          enabled: true,
+          matchType: 'all',
+          effectiveTime: null,
+          conditions: [],
+          actions: [],
+          rawPayload: null,
+          syncedAt: '2026-12-10T00:00:00.000Z',
+        },
+      ],
+      vendorConnections: [
+        {
+          vendor: 'daikin',
+          mode: 'oauth_prod',
+          status: 'connected',
+          accessToken: 'enc_access',
+          refreshToken: 'enc_refresh',
+          tokenExpiresAt: '2026-12-25T00:00:00.000Z',
+          config: { test: true },
+          lastSyncedAt: '2026-12-20T00:00:00.000Z',
+          lastError: null,
+        },
+      ],
+      metricReadings: [
+        {
+          id: 1,
+          deviceId: 'bk_dev_1',
+          roomId: 10,
+          recordedAt: '2026-12-15T10:00:00.000Z',
+          powerW: 100,
+          voltageV: 230,
+          energyKwh: 0.1,
+          energySource: 'integration',
+          tempC: 20,
+          humidityPct: 50,
+          contactOpen: null,
+        },
+      ],
+      meterReadings: [
+        {
+          id: 1,
+          pointId: '12345678901234',
+          granularity: 'daily_kwh',
+          recordedAt: '2026-12-15T00:00:00.000Z',
+          dateKey: '2026-12-15',
+          energyKwh: 12.3,
+          powerW: null,
+        },
+      ],
+      deviceEvents: [
+        {
+          id: 1,
+          deviceId: 'bk_dev_1',
+          roomId: 10,
+          vendor: 'tuya',
+          domain: 'contact',
+          eventType: 'contact_opened',
+          severity: 'info',
+          source: 'state_diff',
+          origin: 'poll',
+          summary: 'Ouverture',
+          prevValue: 'closed',
+          newValue: 'open',
+          metadata: null,
+          dedupKey: 'ev_dedup_1',
+          occurredAt: '2026-12-15T10:05:00.000Z',
+        },
+      ],
+      collectionLogs: [
+        {
+          id: 1,
+          executedAt: '2026-12-15T10:00:00.000Z',
+          trigger: 'schedule',
+          devicesCount: 1,
+          readingsInserted: 1,
+          status: 'success',
+          errorMessage: null,
+          durationMs: 120,
+        },
+      ],
+    };
+    const fullBuf = makeArchive(fullData);
+    expect((await importBackupArchive(fullBuf, { mode: 'merge', importMetrics: true })).imported.metricReadings).toBe(1);
+    expect((await importBackupArchive(fullBuf, { mode: 'merge', importMetrics: true })).skippedMetricsDuplicates).toBe(1);
+
+    vi.stubEnv('DATABASE_URL', 'postgresql://integration.local/home_cockpit');
+    const client = new PGlite();
+    const db = drizzlePglite(client, { schema }) as unknown as AppDatabase;
+    setDbForTesting(db);
+    await ensureSchemaInitialized(db);
+
+    const liveEmptyReplace = await importBackupArchive(emptyBuf, {
+      mode: 'replace',
+      importMetrics: true,
+      importEncryptedSessions: true,
+    });
+    expect(liveEmptyReplace.targetMode).toBe('live');
+
+    const liveFullReplace = await importBackupArchive(fullBuf, {
+      mode: 'replace',
+      importMetrics: true,
+      importEncryptedSessions: true,
+    });
+    expect(liveFullReplace.imported.rooms).toBe(1);
+    expect(liveFullReplace.imported.devices).toBe(1);
+    expect(liveFullReplace.imported.deviceEvents).toBe(1);
+
+    const liveMergeDup = await importBackupArchive(fullBuf, {
+      mode: 'merge',
+      importMetrics: true,
+      importEncryptedSessions: true,
+    });
+    expect(liveMergeDup.skippedMetricsDuplicates).toBe(1);
+    expect(liveMergeDup.imported.tariffPeriods).toBe(1);
+
+    const collidingRoomBuf = makeArchive({
+      ...fullData,
+      rooms: [
+        {
+          id: 10,
+          name: 'Véranda',
+          icon: 'Sun',
+          color: '#10b981',
+          targetTempMin: 18,
+          targetTempMax: 24,
+          targetHumidityMin: 35,
+          targetHumidityMax: 65,
+          createdAt: '2026-12-16T00:00:00.000Z',
+        },
+      ],
+      metricReadings: [
+        {
+          id: 99,
+          deviceId: 'bk_dev_1',
+          roomId: 10,
+          recordedAt: '2026-12-16T10:00:00.000Z',
+          powerW: 50,
+          voltageV: 230,
+          energyKwh: 0.025,
+          energySource: 'integration',
+          tempC: 20,
+          humidityPct: 45,
+          contactOpen: null,
+        },
+      ],
+      collectionLogs: [
+        {
+          id: 2,
+          executedAt: '2026-12-16T10:00:00.000Z',
+          trigger: 'manual',
+          devicesCount: 1,
+          readingsInserted: 1,
+          status: 'success',
+          errorMessage: null,
+          durationMs: 80,
+        },
+      ],
+    });
+    const liveMergeColliding = await importBackupArchive(collidingRoomBuf, {
+      mode: 'merge',
+      importMetrics: true,
+      importEncryptedSessions: true,
+    });
+    expect(liveMergeColliding.imported.rooms).toBe(1);
+    expect(liveMergeColliding.imported.metricReadings).toBe(1);
+    expect(liveMergeColliding.imported.collectionLogs).toBe(1);
+
+    await client.close();
+  }, 30_000);
 });

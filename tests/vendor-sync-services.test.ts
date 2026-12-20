@@ -8,6 +8,7 @@ import {
   VENDOR_SERVER_PLUGINS,
   buildVendorConnectionSummariesFromState,
 } from '@/lib/services/vendors';
+import { googleHomePlugin } from '@/lib/services/vendors/google-home-sync';
 import {
   backfillMissingReadingRoomId,
   disconnectVendorConnection,
@@ -199,5 +200,23 @@ describe('vendor sync services & upsert helpers', () => {
     expect(json.integrity?.dataSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(json.data.vendorConnections.length).toBeGreaterThan(0);
     expect(json.data.deviceVendorLinks.length).toBeGreaterThan(0);
+  });
+
+  it('covers googleHomePlugin capability and connection-mode helpers', async () => {
+    vi.stubEnv('GOOGLE_HOME_MODE', 'sdm');
+    vi.stubEnv('GOOGLE_CLIENT_ID', 'gid');
+    vi.stubEnv('GOOGLE_CLIENT_SECRET', 'gsec');
+    vi.stubEnv('GOOGLE_SDM_PROJECT_ID', 'proj');
+    expect(googleHomePlugin.isVisible?.()).toBe(true);
+    expect(googleHomePlugin.isConfigured()).toBe(true);
+    expect(googleHomePlugin.getConnectionMode?.({ mode: 'mcp' } as never)).toBe('mcp');
+    expect(googleHomePlugin.getConnectionMode?.({ mode: 'sdm' } as never)).toBe('sdm');
+    expect(googleHomePlugin.getConnectionMode?.(undefined)).toBe('sdm');
+    expect(
+      googleHomePlugin.isConnectedLive?.({
+        conn: { status: 'connected', accessToken: 'tok', refreshToken: null } as never,
+      } as never)
+    ).toBe(true);
+    expect(await googleHomePlugin.isReadyForRoomSync?.(null)).toBe(true);
   });
 });

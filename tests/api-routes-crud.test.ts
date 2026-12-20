@@ -267,4 +267,105 @@ describe('API CRUD routes validation & happy paths (Demo Mode)', () => {
       (await linksRoute.POST(makeJsonReq('http://localhost/api/devices/links', 'POST', { action: 'bulk_merge', pairs: [] }))).status
     ).toBe(400);
   });
+
+  it('covers exhaustive validation and error branches across /api/rooms, /api/devices, and /api/tariffs', async () => {
+    // /api/rooms
+    expect((await roomsRoute.POST(makeJsonReq('https://x/api/rooms', 'POST', { name: 'R', targetHumidityMin: 120 }))).status).toBe(400);
+    expect((await roomsRoute.POST(makeJsonReq('https://x/api/rooms', 'POST', { name: 'R', targetHumidityMax: -5 }))).status).toBe(400);
+    expect((await roomsRoute.POST(makeJsonReq('https://x/api/rooms', 'POST', { name: 'R', targetHumidityMin: 70, targetHumidityMax: 40 }))).status).toBe(400);
+    expect((await roomsRoute.POST(makeJsonReq('https://x/api/rooms', 'POST', { name: 'R', targetTempMin: 'bad' }))).status).toBe(400);
+    expect((await roomsRoute.POST(makeJsonReq('https://x/api/rooms', 'POST', { name: 'R', icon: 'x'.repeat(50) }))).status).toBe(400);
+    expect((await roomsRoute.POST(makeJsonReq('https://x/api/rooms', 'POST', { name: 'R', color: 'x'.repeat(40) }))).status).toBe(400);
+
+    const createdRes = await roomsRoute.POST(makeJsonReq('https://x/api/rooms', 'POST', { name: 'Temp Api Room' }));
+    const { room: createdRoom } = (await createdRes.json()) as { room: { id: number } };
+    expect((await roomsRoute.PATCH(makeJsonReq('https://x/api/rooms', 'PATCH', { id: 0 }))).status).toBe(400);
+    expect((await roomsRoute.PATCH(makeJsonReq('https://x/api/rooms', 'PATCH', { id: createdRoom.id }))).status).toBe(400);
+    expect((await roomsRoute.PATCH(makeJsonReq('https://x/api/rooms', 'PATCH', { id: createdRoom.id, name: '' }))).status).toBe(400);
+    expect((await roomsRoute.PATCH(makeJsonReq('https://x/api/rooms', 'PATCH', { id: createdRoom.id, icon: '' }))).status).toBe(400);
+    expect((await roomsRoute.PATCH(makeJsonReq('https://x/api/rooms', 'PATCH', { id: createdRoom.id, color: '' }))).status).toBe(400);
+    expect((await roomsRoute.PATCH(makeJsonReq('https://x/api/rooms', 'PATCH', { id: createdRoom.id, targetTempMin: 'bad' }))).status).toBe(400);
+    expect((await roomsRoute.PATCH(makeJsonReq('https://x/api/rooms', 'PATCH', { id: createdRoom.id, targetTempMin: 25, targetTempMax: 18 }))).status).toBe(400);
+    expect((await roomsRoute.PATCH(makeJsonReq('https://x/api/rooms', 'PATCH', { id: 999999, name: 'Ghost' }))).status).toBe(404);
+    expect((await roomsRoute.DELETE(makeJsonReq('https://x/api/rooms?id=bad', 'DELETE'))).status).toBe(400);
+    expect((await roomsRoute.DELETE(makeJsonReq(`https://x/api/rooms?id=${createdRoom.id}`, 'DELETE'))).status).toBe(200);
+
+    // /api/devices
+    expect((await devicesRoute.POST(makeJsonReq('https://x/api/devices', 'POST', { name: '' }))).status).toBe(400);
+    expect((await devicesRoute.POST(makeJsonReq('https://x/api/devices', 'POST', { name: 'Sanitized IP', ipAddress: 'not-an-ip' }))).status).toBe(201);
+    expect((await devicesRoute.POST(makeJsonReq('https://x/api/devices', 'POST', { name: 'Sanitized MAC', macAddress: 'zzzz' }))).status).toBe(201);
+    expect((await devicesRoute.POST(makeJsonReq('https://x/api/devices', 'POST', { name: 'x'.repeat(130) }))).status).toBe(400);
+    expect((await devicesRoute.POST(makeJsonReq('https://x/api/devices', 'POST', { name: 'Ok', customName: 'x'.repeat(130) }))).status).toBe(400);
+    expect((await devicesRoute.POST(makeJsonReq('https://x/api/devices', 'POST', { name: 'Ok', productName: 'x'.repeat(130) }))).status).toBe(400);
+    expect((await devicesRoute.POST(makeJsonReq('https://x/api/devices', 'POST', { name: 'Ok', ipAddress: 'x'.repeat(70) }))).status).toBe(400);
+    expect((await devicesRoute.POST(makeJsonReq('https://x/api/devices', 'POST', { name: 'Ok', macAddress: 'x'.repeat(40) }))).status).toBe(400);
+    expect((await devicesRoute.POST(makeJsonReq('https://x/api/devices', 'POST', { name: 'Ok', roomId: -5 }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', null))).status).toBe(400);
+    expect((await devicesRoute.PATCH(new Request('https://x/api/devices', { method: 'PATCH', headers: makeAuthHeaders(), body: 'null' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: '' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', name: '' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', customName: 123 }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', productName: 123 }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', ipAddress: 123 }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', macAddress: 123 }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', roomId: -2 }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', energyMode: 'bad' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', category: 'bad' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', isOnline: 'yes' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', isMonitored: 'yes' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', ignoreOfflineAlert: 'yes' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', invertCoverBadge: 'yes' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', excludeFromTotals: 'yes' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', dpConfig: 'bad' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', primaryVendor: 'unknown_vendor' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', systems: 'bad' }))).status).toBe(400);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'd', invertCoverBadge: true, ignoreOfflineAlert: true }))).status).toBe(404);
+    expect((await devicesRoute.PATCH(makeJsonReq('https://x/api/devices', 'PATCH', { id: 'missing-id', roomId: '' }))).status).toBe(404);
+    expect((await devicesRoute.DELETE(makeJsonReq('https://x/api/devices', 'DELETE'))).status).toBe(400);
+    expect((await devicesRoute.DELETE(makeJsonReq('https://x/api/devices', 'DELETE', { ids: [] }))).status).toBe(400);
+    expect((await devicesRoute.DELETE(makeJsonReq('https://x/api/devices', 'DELETE', { ids: ['missing-1'] }))).status).toBe(404);
+    expect((await devicesRoute.DELETE(makeJsonReq(`https://x/api/devices?id=${'x'.repeat(170)}`, 'DELETE'))).status).toBe(400);
+    expect((await devicesRoute.DELETE(makeJsonReq('https://x/api/devices?id=missing-1', 'DELETE'))).status).toBe(404);
+
+    // /api/tariffs
+    expect((await tariffsRoute.POST(makeJsonReq('https://x/api/tariffs', 'POST', { label: '', startDate: '2026-01-01', mode: 'BASE' }))).status).toBe(400);
+    expect((await tariffsRoute.POST(makeJsonReq('https://x/api/tariffs', 'POST', { label: 'T', startDate: '2026-01-01', endDate: '2025-12-01', mode: 'BASE', baseRateEur: 0.2 }))).status).toBe(201);
+    expect((await tariffsRoute.POST(makeJsonReq('https://x/api/tariffs', 'POST', { label: 'T', startDate: '2026-01-01', mode: 'HP_HC', hpRateEur: -1, hcRateEur: 0.1 }))).status).toBe(400);
+    expect((await tariffsRoute.POST(makeJsonReq('https://x/api/tariffs', 'POST', { label: 'T', startDate: '2026-01-01', mode: 'BASE', baseRateEur: 0.2, contributions: [{ id: 'c1', name: 'Bad', kind: 'invalid', amountHtEur: 0.1, vatRatePct: 20 }] }))).status).toBe(400);
+    expect((await tariffsRoute.POST(makeJsonReq('https://x/api/tariffs', 'POST', {
+      label: 'Tempo Test',
+      startDate: '2026-01-01',
+      mode: 'TEMPO',
+      tempoConfig: {
+        blueHpEur: 0.16,
+        blueHcEur: 0.13,
+        whiteHpEur: 0.19,
+        whiteHcEur: 0.15,
+        redHpEur: 0.75,
+        redHcEur: 0.16,
+      },
+    }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(new Request('https://x/api/tariffs', { method: 'PATCH', headers: makeAuthHeaders(), body: 'null' }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: -1 }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 999999, label: 'Ghost' }))).status).toBe(200);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, label: '' }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, startDate: 'bad' }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, endDate: 'bad' }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, mode: 'INVALID' }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, baseRateEur: -1 }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, hpRateEur: -1 }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, hcRateEur: -1 }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, monthlySubscriptionEur: -1 }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, vatRatePct: -1 }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, subscriptionVatRatePct: 200 }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, exciseRateEur: -1 }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, hcSlots: 'bad' }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, contributions: 'bad' }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, tempoConfig: { bad: true } }))).status).toBe(400);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, label: 'Updated', endDate: '', mode: 'BASE', baseRateEur: 0.2 }))).status).toBe(200);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, tempoConfig: null, hpRateEur: 0.25, hcRateEur: 0.15, monthlySubscriptionEur: 12, vatRatePct: 20, subscriptionVatRatePct: 5.5, exciseRateEur: 0.02, hcSlots: [{ start: '22:00', end: '06:00' }], contributions: [] }))).status).toBe(200);
+    expect((await tariffsRoute.PATCH(makeJsonReq('https://x/api/tariffs', 'PATCH', { id: 1, endDate: '2026-12-31' }))).status).toBe(200);
+    expect((await tariffsRoute.DELETE(makeJsonReq('https://x/api/tariffs?id=bad', 'DELETE'))).status).toBe(400);
+    expect((await tariffsRoute.DELETE(makeJsonReq('https://x/api/tariffs?id=999999', 'DELETE'))).status).toBe(200);
+  });
 });

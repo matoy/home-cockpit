@@ -23,6 +23,7 @@ import {
   normalizeDaikinGatewayDevices,
   refreshDaikinAccessToken,
 } from '@/lib/vendors/daikin-client';
+import { extractDaikinSummary, isDaikinHvacDevice } from '@/lib/vendors/daikin-display';
 
 describe('kasa-client', () => {
   afterEach(() => {
@@ -519,5 +520,279 @@ describe('daikin-client', () => {
     expect(inv.devices).toHaveLength(1);
     await expect(fetchDaikinInventory({ accessToken: 'tok' })).rejects.toThrow(/200 req\/jour/);
     await expect(fetchDaikinInventory({ accessToken: 'tok' })).rejects.toThrow(/denied/);
+  });
+
+  it('covers Daikin display modes, fan/swing/energy flags across locales', () => {
+    expect(isDaikinHvacDevice({ primaryVendor: 'tuya', lastRawStatus: [{ code: 'daikin:onOff', value: 'on' }] })).toBe(true);
+    expect(isDaikinHvacDevice({ primaryVendor: 'tuya', lastRawStatus: null })).toBe(false);
+    expect(extractDaikinSummary([{ code: 'switch_1', value: true }], 'fr')).toBeNull();
+
+    for (const mode of ['heating', 'cooling', 'auto', 'dry', 'fanOnly', 'something_else'] as const) {
+      const s = extractDaikinSummary(
+        [
+          { code: 'daikin:unitType', value: 'domesticHotWaterTank' },
+          { code: 'daikin:onOff', value: 'on' },
+          { code: 'daikin:operationMode', value: mode },
+          { code: 'daikin:fanSpeed', value: mode === 'dry' ? 'quiet' : mode === 'auto' ? 'fixed' : 'custom' },
+          { code: 'daikin:fanStep', value: 3 },
+          { code: 'daikin:swingVertical', value: 'swing' },
+          { code: 'daikin:swingHorizontal', value: 'stop' },
+          { code: 'daikin:econo', value: true },
+          { code: 'daikin:powerful', value: true },
+          { code: 'daikin:streamer', value: true },
+          { code: 'daikin:targetTempC', value: 21 },
+          { code: 'daikin:outdoorTempC', value: 4 },
+          { code: 'daikin:todayKwh', value: 5.5 },
+        ],
+        mode === 'heating'
+          ? 'en'
+          : mode === 'cooling'
+            ? 'it'
+            : mode === 'auto'
+              ? 'es'
+              : mode === 'dry'
+                ? 'de'
+                : 'fr'
+      );
+      expect(s?.isOn).toBe(true);
+      expect(s?.swingLabel).toBe('V:swing');
+      expect(s?.compactText).toContain('5.5');
+    }
+  });
+
+  it('covers Kasa login fallback (-20600), no-token/500 errors, -20651 retry, pagination, HS300 passthrough & room mapping', async () => {
+    expect(formatKasaMac('aabbccddeeff')).toBe('AA:BB:CC:DD:EE:FF');
+    expect(formatKasaMac('invalid')).toBeNull();
+    expect(decodeKasaAlias('')).toBe('');
+    expect(decodeKasaAlias('Salon')).toBe('Salon');
+    expect(decodeKasaAlias(Buffer.from('Prise Salon', 'utf8').toString('base64'), 'IOT.SMARTPLUGSWITCH')).toBe('Prise Salon');
+    expect(decodeKasaAlias(Buffer.from('Tapo Plug', 'utf8').toString('base64'), 'SMART.TAPOPLUG')).toBe('Tapo Plug');
+    expect(decodeKasaAlias('YWJj')).toBe('YWJj');
+    expect(parseKasaEmeterRealtime(null)).toEqual({ powerW: null, voltageV: null, currentMa: null, addEleKwh: null });
+    expect(parseKasaEmeterRealtime({ power_mw: 125000, voltage_mv: 230500, current_ma: 540, total_wh: 4200 })).toEqual({
+      powerW: 125,
+      voltageV: 230.5,
+      currentMa: 540,
+      addEleKwh: 4.2,
+    });
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error_code: -20600, msg: 'Incorrect email or appType' }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error_code: 0, result: { token: 'kasa-tok-2' } }), { status: 200 })
+      );
+
+    const loginRes = await kasaCloudLogin({
+      email: 'u@example.com',
+      password: 'secret',
+      region: 'eu',
+      cloudUrl: 'https://eu-wap.tplinkcloud.com',
+      explicitCloudUrl: false,
+      terminalUuid: '00000000-0000-4000-8000-000000000001',
+      configured: true,
+    });
+    expect(loginRes.token).toBe('kasa-tok-2');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error_code: -20601, msg: 'Bad password' }), { status: 200 })
+    );
+    await expect(
+      kasaCloudLogin({
+        email: 'u@example.com',
+        password: 'wrong',
+        region: 'us',
+        cloudUrl: 'https://use1-wap.tplinkcloud.com',
+        explicitCloudUrl: true,
+        terminalUuid: '00000000-0000-4000-8000-000000000001',
+        configured: true,
+      })
+    ).rejects.toThrow(/incorrects/i);
+
+    fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ error_code: 0, result: {} }), { status: 200 }));
+    await expect(
+      kasaCloudLogin({
+        email: 'a@b.c',
+        password: 'pw',
+        region: 'eu',
+        cloudUrl: 'https://eu-wap.tplinkcloud.com',
+        explicitCloudUrl: true,
+        terminalUuid: '00000000-0000-4000-8000-000000000000',
+        configured: true,
+      })
+    ).rejects.toThrow(/Impossible de se connecter/i);
+
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error_code: 0 }), { status: 500 }));
+    await expect(
+      kasaCloudLogin({
+        email: 'a@b.c',
+        password: 'pw',
+        region: 'eu',
+        cloudUrl: 'https://eu-wap.tplinkcloud.com',
+        explicitCloudUrl: true,
+        terminalUuid: '00000000-0000-4000-8000-000000000000',
+        configured: true,
+      })
+    ).rejects.toThrow(/HTTP 500/i);
+
+    // -20651 expired token retry & legacy getGroupList fallback
+    vi.stubEnv('KASA_EMAIL', 'k@example.com');
+    vi.stubEnv('KASA_PASSWORD', 'secret');
+    vi.stubEnv('KASA_REGION', 'eu');
+    fetchSpy.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { method?: string };
+      if (body.method === 'getDeviceList' && String(_url).includes('token=stale-token')) {
+        return new Response(JSON.stringify({ error_code: -20651, msg: 'Token expired' }), { status: 200 });
+      }
+      if (body.method === 'login') {
+        return new Response(JSON.stringify({ error_code: 0, result: { token: 'fresh-token' } }), { status: 200 });
+      }
+      if (body.method === 'getDeviceList') {
+        return new Response(
+          JSON.stringify({
+            error_code: 0,
+            result: {
+              deviceList: [
+                {
+                  deviceId: 'kasa-dev-1',
+                  alias: 'Plug',
+                  deviceName: 'KP115',
+                  deviceType: 'IOT.SMARTPLUGSWITCH',
+                  status: 1,
+                },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (body.method === 'listDeviceGroups') {
+        return new Response(JSON.stringify({ error_code: -1, msg: 'unsupported' }), { status: 200 });
+      }
+      if (body.method === 'getGroupList') {
+        return new Response(JSON.stringify({ error_code: 0, result: { groupList: [] } }), { status: 200 });
+      }
+      if (body.method === 'passthrough') {
+        return new Response(
+          JSON.stringify({ error_code: 0, result: { responseData: { system: { get_sysinfo: { rssi: -55 } } } } }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ error_code: 0, result: {} }), { status: 200 });
+    });
+    const retryInv = await fetchKasaInventory({ cachedToken: 'stale-token', includeTelemetry: true });
+    expect(retryInv.devices.length).toBe(1);
+    expect(retryInv.sessionToken).toBe('fresh-token');
+
+    // Group/room mapping across roomList, homeList, familyList, groupList & rawDevices
+    const kasaRooms = parseKasaGroupRoomMapping({
+      roomPayloads: [
+        {
+          roomList: [{ roomId: 'r1', roomName: 'Salon', deviceIds: ['d1'] }],
+          homeList: [{ roomList: [{ roomId: 'r2', roomName: 'Cuisine', deviceIds: [{ childId: 'd2' }] }] }],
+        },
+        {
+          familyList: [{ rooms: [{ id: 'r3', name: 'Bureau', devices: [{ deviceId: 'd3' }] }] }],
+        },
+      ],
+      groupPayloads: [{ groupList: [{ groupName: 'Entrée', members: ['d4', { id: 'd5' }] }] }],
+      rawDevices: [
+        { deviceId: 'd6', alias: 'Hall', roomId: 'r1', deviceType: 'IOT.SMARTPLUGSWITCH', status: 1 },
+        { deviceId: 'd7', alias: 'Garage Plug', roomName: 'Garage', deviceType: 'IOT.SMARTPLUGSWITCH', status: 1 },
+      ],
+    });
+    expect(kasaRooms.roomNames).toContain('Salon');
+    expect(kasaRooms.roomNames).toContain('Cuisine');
+    expect(kasaRooms.roomNames).toContain('Bureau');
+    expect(kasaRooms.roomNames).toContain('Entrée');
+    expect(kasaRooms.roomNames).toContain('Garage');
+    expect(kasaRooms.deviceRoomMap.get('d6')).toBe('Salon');
+
+    // Pagination fallback + HS300 children passthrough
+    fetchSpy.mockImplementation(async (input, init) => {
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+      const payload = bodyStr ? (JSON.parse(bodyStr) as { method?: string; params?: { requestData?: string } }) : {};
+      if (payload.method === 'getDeviceList') {
+        return new Response(JSON.stringify({ error_code: 0, result: { deviceList: [] } }), { status: 200 });
+      }
+      if (payload.method === 'getDeviceListByPage') {
+        return new Response(
+          JSON.stringify({
+            error_code: 0,
+            result: {
+              deviceList: [
+                {
+                  deviceId: 'hs300-1',
+                  alias: 'Multiprise',
+                  deviceType: 'IOT.SMARTPLUGSWITCH',
+                  deviceModel: 'HS300',
+                  appServerUrl: 'https://eu-wap.tplinkcloud.com',
+                  status: 1,
+                },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (payload.method === 'listDeviceGroups') {
+        return new Response(JSON.stringify({ error_code: -20000, msg: 'unsupported' }), { status: 200 });
+      }
+      if (payload.method === 'getGroupList') {
+        return new Response(
+          JSON.stringify({ error_code: 0, result: { groupList: [{ groupName: 'Bureau', members: ['hs300-1'] }] } }),
+          { status: 200 }
+        );
+      }
+      if (payload.method === 'passthrough') {
+        const reqData = payload.params?.requestData ?? '';
+        if (reqData.includes('get_sysinfo')) {
+          return new Response(
+            JSON.stringify({
+              error_code: 0,
+              result: {
+                responseData: {
+                  system: {
+                    get_sysinfo: {
+                      model: 'HS300',
+                      feature: 'TIM:ENE',
+                      location: 'Bureau',
+                      children: [{ id: '00', alias: 'Écran', state: 1 }],
+                    },
+                  },
+                  emeter: { get_realtime: { power_mw: 12000, voltage_mv: 230000, total_wh: 500 } },
+                },
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            error_code: 0,
+            result: {
+              responseData: JSON.stringify({
+                emeter: { get_realtime: { power_mw: 4500, voltage_mv: 230000, total_wh: 200 } },
+              }),
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (String(input).includes('tplinkcloud.com')) {
+        return new Response(JSON.stringify({ error_code: 0, result: {} }), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    const hs300Inv = await fetchKasaInventory({
+      cachedToken: 'cached-tok',
+      cachedCloudUrl: 'https://eu-wap.tplinkcloud.com',
+      includeTelemetry: true,
+    });
+    expect(hs300Inv.devices.length).toBeGreaterThanOrEqual(1);
+    expect(hs300Inv.devices[0]?.powerW).toBeCloseTo(4.5, 1);
   });
 });

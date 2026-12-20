@@ -29,6 +29,7 @@ import {
   makeSomfyDeviceId,
   normalizeSomfyRegion,
   normalizeSomfySetupPayload,
+  normalizeSomfyDevice,
   parseSomfyHistoryExecutions,
   sanitizeSomfyIpv4,
   somfyCloudLogin,
@@ -537,5 +538,116 @@ describe('conso-api-client', () => {
       fetchConsoDailyConsumption(cfg, '2026-11-19', '2026-11-20', customFetch)
     ).rejects.toMatchObject({ isRateLimited: true, status: 429, retryAfterMs: 60_000 });
     expect(new ConsoApiHttpError(500, 'err').status).toBe(500);
+  });
+
+  it('covers Somfy region/URL/setup errors (401/429/500), Kelvin/battery normalization & multi-gateway fallback', async () => {
+    expect(normalizeSomfyRegion('na')).toBe('na');
+    expect(normalizeSomfyRegion('au')).toBe('oc');
+    expect(normalizeSomfyRegion('unknown')).toBe('eu');
+    expect(getSomfyBaseUrl('eu', 'https://custom.overkiz.local/')).toBe('https://custom.overkiz.local');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ errorCode: 'NOT_AUTHENTICATED' }), { status: 401 }));
+    await expect(fetchSomfySetup('https://somfy.test', 'cookie=1')).rejects.toThrow(/expir/i);
+
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ errorCode: 'TOO_MANY_REQUESTS' }), { status: 429 }));
+    await expect(fetchSomfySetup('https://somfy.test', 'cookie=1')).rejects.toThrow(/429/);
+
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Boom' }), { status: 500 }));
+    await expect(fetchSomfySetup('https://somfy.test', 'cookie=1')).rejects.toThrow(/500/);
+
+    const places = new Map([['p1', 'Salon']]);
+    for (const batt of ['full', 'normal', 'low', 'verylow', 'weird'] as const) {
+      const normalized = normalizeSomfyDevice(
+        {
+          deviceURL: `io://gw-1/${batt}`,
+          label: `Capteur ${batt}`,
+          placeOID: 'p1',
+          available: true,
+          uiClass: 'TemperatureSensor',
+          widget: 'TemperatureSensor',
+          states: [
+            { name: 'core:TemperatureState', value: 294.65 },
+            { name: 'core:BatteryState', value: batt },
+            { name: 'core:CustomObj', value: { ok: true } },
+            { name: 'core:Empty', value: null },
+          ],
+        },
+        places,
+        true,
+        {
+          byGatewayId: new Map([['gw-1', { gatewayId: 'gw-1', ipAddress: '192.168.1.50', macAddress: 'AA:BB:CC:DD:EE:FF' }]]),
+          defaultGateway: null,
+        }
+      );
+      expect(normalized?.tempC).toBe(21.5);
+    }
+
+    expect(extractSomfyGatewayId('io://1234-5678-9012/1')).toBe('1234-5678-9012');
+    expect(extractSomfyGatewayId('invalid')).toBeNull();
+    const gwNet = extractSomfyGatewayNetworks(
+      {
+        gateways: [
+          { gatewayId: 'gw-a', connectivity: { status: 'OK' } },
+          { gatewayId: 'gw-b', connectivity: { status: 'OK' } },
+        ],
+      },
+      { gatewayIp: '192.168.1.99', gatewayMac: 'aa-bb-cc-dd-ee-ff' }
+    );
+    expect(gwNet.defaultGateway?.ipAddress).toBe('192.168.1.99');
+  });
+
+  it('covers Home Connect env helpers and 429 rate-limit bailout during full inventory sync', async () => {
+    vi.stubEnv('SIEMENS_HOME_CONNECT_CLIENT_ID', 'hc-id');
+    vi.stubEnv('SIEMENS_HOME_CONNECT_CLIENT_SECRET', 'hc-sec');
+    vi.stubEnv('SIEMENS_HOME_CONNECT_ENV', 'sim');
+    expect(getHomeConnectConfig().defaultEnv).toBe('simulator');
+    expect(getHomeConnectBaseUrl('simulator')).toContain('simulator');
+    expect(getHomeConnectBaseUrl('cn')).toContain('home-connect.cn');
+    expect(makeHomeConnectDeviceId('BOSCH-WASHER/123')).toBe('hc_BOSCH-WASHER123');
+    expect(parseHomeConnectEnumTail('BSH.Common.EnumType.OperationState.Run')).toBe('Run');
+    expect(formatHomeConnectProgramName('Dishcare.Dishwasher.Program.Eco50')).toBeTruthy();
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/homeappliances')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              homeappliances: [
+                { haId: 'HC-1', name: 'Washer', type: 'Washer', brand: 'Bosch', vib: 'W1', connected: true },
+                { haId: 'HC-2', name: 'Dryer', type: 'Dryer', brand: 'Bosch', vib: 'D1', connected: true },
+                { haId: 'HC-3', name: 'Fridge', type: 'FridgeFreezer', brand: 'Siemens', vib: 'F1', connected: true },
+                { haId: 'HC-4', name: 'Oven', type: 'Oven', brand: 'Bosch', vib: 'O1', connected: true },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/HC-1/status')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              status: [{ key: 'BSH.Common.Status.OperationState', value: 'BSH.Common.EnumType.OperationState.Run' }],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/HC-1/programs/active')) {
+        return new Response(JSON.stringify({ error: { key: 'TooManyRequests' } }), { status: 429 });
+      }
+      if (url.includes('/HC-2/status')) {
+        return new Response(JSON.stringify({ error: { key: 'TooManyRequests' } }), { status: 429 });
+      }
+      return new Response(JSON.stringify({ data: { settings: [] } }), { status: 200 });
+    });
+    const hcInv = await fetchHomeConnectInventory({
+      env: 'prod',
+      accessToken: 'hc-tok',
+      mode: 'full',
+    });
+    expect(hcInv.devices.length).toBe(4);
   });
 });
