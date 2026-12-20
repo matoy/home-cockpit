@@ -12,8 +12,10 @@ import {
   createRoom,
   createTariff,
   deleteDevices,
+  deleteManualDevice,
   deleteRoom,
   deleteTariff,
+  syncRoomsFromVendor,
   updateDevice,
   updateRoom,
   updateTariff,
@@ -26,6 +28,7 @@ import {
   getEnvStatus,
   inferRoomStyle,
   mapDbAutomation,
+  mapDbMeterReading,
 } from '@/lib/services/shared';
 import { getDemoState } from '@/lib/demo-store';
 import { createPgliteTestContext, type PgliteTestContext } from './helpers/pglite-db';
@@ -227,6 +230,10 @@ describe('core services: device-links, collection, shared, rooms/devices/tariffs
     expect(logErr.status).toBe('error');
     expect(logErr.errorMessage).toMatch(/Aucun fournisseur configuré/);
 
+    // No vendor ready for room sync in live DB
+    await expect(syncRoomsFromVendor('all')).rejects.toThrow(/Aucun système/i);
+    await expect(syncRoomsFromVendor('daikin')).rejects.toThrow(/pas support/i);
+
     const room = await createRoom({ name: 'Bureau', icon: 'Monitor', color: '#8b5cf6' });
     expect(await updateRoom(room.id, { targetTempMin: 18, targetTempMax: 23 })).toMatchObject({
       targetTempMin: 18,
@@ -240,10 +247,23 @@ describe('core services: device-links, collection, shared, rooms/devices/tariffs
       primaryVendor: 'tuya',
       systems: ['tuya'],
     });
-    expect(await updateDevice(dev.id, { customName: 'Lampe Bureau' })).toMatchObject({
+    await expect(createManualDevice({ name: '   ' })).rejects.toThrow(/requis/i);
+    expect(await updateDevice(dev.id, { customName: 'Lampe Bureau', systems: ['tuya', 'kasa'] })).toMatchObject({
       customName: 'Lampe Bureau',
     });
+    expect(await updateDevice(dev.id, { systems: ['tuya'], dpConfig: { power: { code: 'cur_power', scale: 1 } } })).toMatchObject({
+      primaryVendor: 'tuya',
+    });
     expect(await deleteDevices([dev.id, 'nope'])).toBe(1);
+
+    const dev2 = await createManualDevice({
+      name: 'Lampe 2',
+      roomId: room.id,
+      category: 'other',
+      primaryVendor: 'kasa',
+      systems: ['kasa'],
+    });
+    expect(await deleteManualDevice(dev2.id)).toBe(true);
 
     const tariffs = await createTariff({
       label: 'Test Base',
@@ -318,5 +338,44 @@ describe('core services pure helpers: room styles, env status & row mappers', ()
 
     const emptyMetrics = computeDeviceMetricsForDpConfig(null, {});
     expect(emptyMetrics.lastPowerW).toBeNull();
+
+    const autoNoRaw = mapDbAutomation({
+      id: 'auto-2',
+      homeId: 'home-1',
+      vendor: 'tuya',
+      name: 'Auto Plain',
+      ruleType: 'scene',
+      enabled: false,
+      matchType: 'scene',
+      effectiveTime: null,
+      conditions: [],
+      actions: [],
+      rawPayload: null,
+      syncedAt: now,
+    } as Parameters<typeof mapDbAutomation>[0]);
+    expect(autoNoRaw.ruleType).toBe('scene');
+
+    expect(
+      mapDbMeterReading({
+        id: 1,
+        pointId: '12345678901234',
+        granularity: 'load_curve_30m',
+        recordedAt: now,
+        dateKey: '2026-12-20',
+        energyKwh: 0.4,
+        powerW: 800,
+      }).granularity
+    ).toBe('load_curve_30m');
+    expect(
+      mapDbMeterReading({
+        id: 2,
+        pointId: '12345678901234',
+        granularity: 'other',
+        recordedAt: now,
+        dateKey: '2026-12-20',
+        energyKwh: 5.0,
+        powerW: null,
+      }).granularity
+    ).toBe('daily_kwh');
   });
 });

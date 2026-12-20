@@ -794,5 +794,88 @@ describe('daikin-client', () => {
     });
     expect(hs300Inv.devices.length).toBeGreaterThanOrEqual(1);
     expect(hs300Inv.devices[0]?.powerW).toBeCloseTo(4.5, 1);
+
+    // Graceful .catch fallbacks for getDeviceListByPage, room/group RPCs, and HS300 child passthrough
+    expect(normalizeKasaDeviceEntry({ raw: { deviceId: '' } })).toEqual([]);
+    const lightDev = normalizeKasaDeviceEntry({
+      raw: { deviceId: 'kl-1', alias: 'Ampoule', deviceType: 'IOT.SMARTBULB', deviceModel: 'KL130', status: 1 },
+      sysinfo: { light_state: { on_off: 1, brightness: 70 }, rssi: -60 },
+      emeter: null,
+    });
+    expect(lightDev).toHaveLength(1);
+    expect(lightDev[0]?.rawTraits.some((t) => t.code === 'brightness')).toBe(true);
+
+    fetchSpy.mockImplementation(async (_input, init) => {
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+      const payload = bodyStr ? (JSON.parse(bodyStr) as { method?: string; params?: { requestData?: string } }) : {};
+      if (payload.method === 'getDeviceList') {
+        return new Response(JSON.stringify({ error_code: 0, result: { deviceList: [] } }), { status: 200 });
+      }
+      if (payload.method === 'getDeviceListByPage') {
+        throw new Error('page fail');
+      }
+      if (['listDeviceGroups', 'getRoomList', 'getHomeList', 'getFamilyList', 'getGroupList'].includes(payload.method ?? '')) {
+        throw new Error('rpc fail');
+      }
+      return new Response(JSON.stringify({ error_code: 0, result: {} }), { status: 200 });
+    });
+    const emptyInv = await fetchKasaInventory({
+      cachedToken: 'cached-tok',
+      cachedCloudUrl: 'https://eu-wap.tplinkcloud.com',
+      includeTelemetry: false,
+    });
+    expect(emptyInv.devices).toEqual([]);
+
+    fetchSpy.mockImplementation(async (_input, init) => {
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+      const payload = bodyStr ? (JSON.parse(bodyStr) as { method?: string; params?: { requestData?: string } }) : {};
+      if (payload.method === 'getDeviceList') {
+        return new Response(
+          JSON.stringify({
+            error_code: 0,
+            result: {
+              deviceList: [
+                {
+                  deviceId: 'hs300-err',
+                  alias: 'Multiprise Err',
+                  deviceType: 'IOT.SMARTPLUGSWITCH',
+                  deviceModel: 'HS300',
+                  appServerUrl: 'https://eu-wap.tplinkcloud.com',
+                  status: 1,
+                },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (payload.method === 'passthrough') {
+        const reqData = payload.params?.requestData ?? '';
+        if (reqData.includes('get_sysinfo')) {
+          return new Response(
+            JSON.stringify({
+              error_code: 0,
+              result: {
+                responseData: {
+                  system: { get_sysinfo: { model: 'HS300', feature: 'TIM:ENE', children: [{ id: '00', alias: 'C0', state: 1 }] } },
+                },
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        throw new Error('child emeter fail');
+      }
+      if (['listDeviceGroups', 'getRoomList', 'getHomeList', 'getFamilyList', 'getGroupList'].includes(payload.method ?? '')) {
+        throw new Error('rpc fail');
+      }
+      return new Response(JSON.stringify({ error_code: 0, result: {} }), { status: 200 });
+    });
+    const childErrInv = await fetchKasaInventory({
+      cachedToken: 'cached-tok',
+      cachedCloudUrl: 'https://eu-wap.tplinkcloud.com',
+      includeTelemetry: true,
+    });
+    expect(childErrInv.devices).toHaveLength(1);
   });
 });

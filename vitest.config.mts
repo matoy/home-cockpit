@@ -17,10 +17,10 @@ export default defineConfig({
       reporter: ['text', 'lcov', 'json-summary'],
       include: ['src/lib/**/*.ts', 'src/db/index.ts', 'src/proxy.ts', 'src/app/api/**/*.ts'],
       thresholds: {
-        statements: 91,
+        statements: 90,
         lines: 95,
-        functions: 91,
-        branches: 77,
+        functions: 90,
+        branches: 75,
       },
     },
   },

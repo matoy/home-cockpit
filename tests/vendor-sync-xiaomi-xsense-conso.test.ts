@@ -54,6 +54,7 @@ import {
   saveXiaomiConnection,
   syncRoomsFromXiaomi,
   syncXiaomiDevices,
+  xiaomiPlugin,
 } from '@/lib/services/vendors/xiaomi-sync';
 import {
   collectXSenseReadingsInDb,
@@ -61,6 +62,7 @@ import {
 } from '@/lib/services/vendors/xsense-sync';
 import {
   collectConsoApiIfDue,
+  consoApiPlugin,
   disconnectConsoApi,
   loadEffectiveConsoApiConfig,
   saveConsoApiConfig,
@@ -161,6 +163,18 @@ describe('vendor sync services: xiaomi, xsense, conso-api (PGlite live DB)', () 
 
     const roomSync = await syncRoomsFromXiaomi();
     expect(roomSync.mode).toBe('live');
+
+    // Plugin helpers, room reassignment & syncRooms error path
+    expect(await xiaomiPlugin.isReadyForRoomSync?.(ctx.db)).toBe(true);
+    expect(
+      (await xiaomiPlugin.collectReadings!({ db: ctx.db, monitoredDevices: [], now })).updatedCount
+    ).toBe(0);
+    for (const d of miDevs) {
+      await ctx.db.update(devices).set({ roomId: null }).where(eq(devices.id, d.id));
+    }
+    expect((await syncRoomsFromXiaomi()).assignedDevicesCount).toBeGreaterThanOrEqual(1);
+    vi.mocked(xiaomiClient.fetchXiaomiInventory).mockRejectedValueOnce(new Error('mi room err'));
+    await expect(syncRoomsFromXiaomi()).rejects.toThrow(/mi room err/);
 
     vi.mocked(xiaomiClient.fetchXiaomiInventory).mockRejectedValueOnce(new Error('mi err'));
     await expect(syncXiaomiDevices()).rejects.toThrow(/mi err/);
@@ -269,6 +283,11 @@ describe('vendor sync services: xiaomi, xsense, conso-api (PGlite live DB)', () 
       new Error('xs fail')
     );
     await expect(collectXSenseReadingsInDb(ctx.db, xsDevs, now)).rejects.toThrow(/xs fail/);
+    expect((await collectXSenseReadingsInDb(ctx.db, [], now)).updatedCount).toBe(0);
+    vi.mocked(xsenseClient.fetchXSenseInventoryWithSession).mockRejectedValueOnce(
+      new Error('xs sync fail')
+    );
+    await expect(syncXSenseDevices()).rejects.toThrow(/xs sync fail/);
   });
 
   it('saves config, runs initial & scheduled Conso API sync, handles 429 backoff, and disconnects', async () => {
@@ -333,6 +352,16 @@ describe('vendor sync services: xiaomi, xsense, conso-api (PGlite live DB)', () 
     // Scheduled check when already synced -> skipped
     const skipped = await collectConsoApiIfDue(ctx.db, now);
     expect(skipped.readingsInserted).toBe(0);
+    expect(
+      (await consoApiPlugin.collectReadings!({ db: ctx.db, monitoredDevices: [], now })).readingsInserted
+    ).toBe(0);
+    const schedSkipped = await syncConsoApi({ trigger: 'schedule' });
+    expect(schedSkipped.syncedCount).toBe(0);
+
+    // Manual sync when already up-to-date through yesterday -> 0 HTTP requests
+    const upToDate = await syncConsoApi({ trigger: 'manual' });
+    expect(upToDate.syncedCount).toBe(0);
+    expect(upToDate.message).toMatch(/déjà à jour|Cooldown/i);
 
     // Simulate 429 rate limit backoff on manual sync after clearing meterReadings
     await ctx.db.delete(meterReadings);

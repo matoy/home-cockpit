@@ -161,6 +161,11 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
     const secondSync = await syncTuyaDevices();
     expect(secondSync.newCount).toBe(0);
 
+    // Sync with failing fetchBatchStatuses and fetchTuyaAutomations (.catch fallbacks)
+    vi.mocked(tuyaClient.fetchBatchStatuses).mockRejectedValueOnce(new Error('batch err'));
+    vi.mocked(tuyaClient.fetchTuyaAutomations).mockRejectedValueOnce(new Error('auto err'));
+    expect((await syncTuyaDevices()).mode).toBe('live');
+
     // Collect readings with intermediate cloud logs (contact, cover, tamper, security, low battery)
     const now = new Date();
     const earlier = new Date(now.getTime() - 10 * 60_000);
@@ -192,10 +197,16 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
     expect(coll.readingsInserted).toBeGreaterThanOrEqual(3);
     expect((await ctx.db.select().from(deviceEvents)).length).toBeGreaterThan(0);
 
-    // Room sync
+    // Room sync + reassign when roomId is null + error catch
     const roomSync = await syncRoomsFromTuya();
     expect(roomSync.mode).toBe('live');
     expect(roomSync.roomsFound).toBe(2);
+    for (const d of freshDevs) {
+      await ctx.db.update(devices).set({ roomId: null }).where(eq(devices.id, d.id));
+    }
+    expect((await syncRoomsFromTuya()).assignedDevicesCount).toBeGreaterThanOrEqual(1);
+    vi.mocked(tuyaClient.fetchTuyaDevices).mockRejectedValueOnce(new Error('tuya sync down'));
+    await expect(syncTuyaDevices()).rejects.toThrow(/tuya sync down/);
   });
 
   it('syncs Somfy devices, readings + execution history, rooms, and error state', async () => {
@@ -293,7 +304,16 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
     const roomSync = await syncRoomsFromSomfy();
     expect(roomSync.mode).toBe('live');
 
-    // Error persistence
+    // Reset roomId to null so syncRoomsFromSomfy assigns rooms & backfills readings
+    for (const d of sfDevs) {
+      await ctx.db.update(devices).set({ roomId: null }).where(eq(devices.id, d.id));
+    }
+    expect((await syncRoomsFromSomfy()).assignedDevicesCount).toBeGreaterThanOrEqual(1);
+    expect((await collectSomfyReadingsInDb(ctx.db, [], now)).updatedCount).toBe(0);
+
+    // Error persistence on syncRoomsFromSomfy & syncSomfyDevices
+    vi.mocked(somfyClient.fetchSomfyInventoryWithSession).mockRejectedValueOnce(new Error('sf room boom'));
+    await expect(syncRoomsFromSomfy()).rejects.toThrow(/sf room boom/);
     vi.mocked(somfyClient.fetchSomfyInventoryWithSession).mockRejectedValueOnce(new Error('sf boom'));
     await expect(syncSomfyDevices()).rejects.toThrow(/sf boom/);
     const [conn] = await ctx.db
@@ -365,6 +385,17 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
     const roomSync = await syncRoomsFromKasa();
     expect(roomSync.mode).toBe('live');
 
+    // Reset roomId to null so syncRoomsFromKasa assigns rooms & backfills readings
+    for (const d of kasaDevs) {
+      await ctx.db.update(devices).set({ roomId: null }).where(eq(devices.id, d.id));
+    }
+    expect((await syncRoomsFromKasa()).assignedDevicesCount).toBeGreaterThanOrEqual(1);
+    expect((await collectKasaReadingsInDb(ctx.db, [], new Date())).updatedCount).toBe(0);
+
+    vi.mocked(kasaClient.fetchKasaInventory).mockRejectedValueOnce(new Error('kasa room down'));
+    await expect(syncRoomsFromKasa()).rejects.toThrow(/kasa room down/);
+    vi.mocked(kasaClient.fetchKasaInventory).mockRejectedValueOnce(new Error('kasa sync down'));
+    await expect(syncKasaDevices()).rejects.toThrow(/kasa sync down/);
     vi.mocked(kasaClient.fetchKasaInventory).mockRejectedValueOnce(new Error('kasa down'));
     await expect(collectKasaReadingsInDb(ctx.db, kasaDevs, new Date())).rejects.toThrow(/kasa down/);
     const [conn] = await ctx.db

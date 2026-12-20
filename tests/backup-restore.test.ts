@@ -551,6 +551,216 @@ describe('backup-service Gzip export, preview, and restore', () => {
     expect(liveMergeColliding.imported.metricReadings).toBe(1);
     expect(liveMergeColliding.imported.collectionLogs).toBe(1);
 
+    // Seed diverse enum values in PGlite to exercise all export serialization branches
+    await db.insert(schema.tariffPeriods).values([
+      {
+        label: 'Tempo Export',
+        startDate: '2026-02-01',
+        endDate: '2026-12-31',
+        mode: 'TEMPO',
+        baseRateEur: null,
+        hpRateEur: null,
+        hcRateEur: null,
+        hcSlots: [{ start: '22:00', end: '06:00' }],
+        tempoConfig: null,
+        monthlySubscriptionEur: 14,
+        vatRatePct: 20,
+        subscriptionVatRatePct: 5.5,
+        exciseRateEur: 0.02,
+        contributions: [],
+      },
+      {
+        label: 'HP HC Export',
+        startDate: '2025-01-01',
+        endDate: '2026-01-31',
+        mode: 'HP_HC',
+        baseRateEur: null,
+        hpRateEur: 0.25,
+        hcRateEur: 0.15,
+        hcSlots: [{ start: '22:00', end: '06:00' }],
+        tempoConfig: null,
+        monthlySubscriptionEur: 12,
+        vatRatePct: 20,
+        subscriptionVatRatePct: 5.5,
+        exciseRateEur: 0,
+        contributions: [],
+      },
+    ]);
+    await db.insert(schema.automations).values({
+      id: 'scene_exp_1',
+      homeId: 'h1',
+      vendor: 'tuya',
+      name: 'Scène export',
+      ruleType: 'scene',
+      enabled: false,
+      matchType: 'scene',
+      effectiveTime: null,
+      conditions: [],
+      actions: [],
+      rawPayload: null,
+      syncedAt: new Date('2026-12-15T10:00:00.000Z'),
+    });
+    await db.insert(schema.vendorConnections).values({
+      vendor: 'somfy',
+      mode: 'cloud',
+      status: 'disconnected',
+      accessToken: null,
+      refreshToken: null,
+      tokenExpiresAt: null,
+      config: {},
+      lastSyncedAt: null,
+      lastError: null,
+    });
+    await db.insert(schema.meterReadings).values([
+      {
+        pointId: '12345678901234',
+        granularity: 'load_curve_30m',
+        recordedAt: new Date('2026-12-15T12:00:00.000Z'),
+        dateKey: '2026-12-15',
+        energyKwh: 0.5,
+        powerW: 1000,
+      },
+      {
+        pointId: '12345678901234',
+        granularity: 'max_power_daily',
+        recordedAt: new Date('2026-12-15T00:00:00.000Z'),
+        dateKey: '2026-12-15',
+        energyKwh: null,
+        powerW: 4200,
+      },
+    ]);
+    await db.insert(schema.deviceEvents).values([
+      {
+        deviceId: 'bk_dev_1',
+        roomId: 10,
+        vendor: 'somfy',
+        domain: 'cover',
+        eventType: 'cover_position',
+        severity: 'warning',
+        source: 'cloud_execution',
+        origin: 'TaHoma',
+        summary: 'Ouverture',
+        prevValue: 'Fermé',
+        newValue: 'Ouvert',
+        dedupKey: 'exp_ev_cover',
+        occurredAt: new Date('2026-12-15T11:00:00.000Z'),
+      },
+      {
+        deviceId: 'bk_dev_1',
+        roomId: 10,
+        vendor: 'daikin',
+        domain: 'hvac',
+        eventType: 'hvac_error',
+        severity: 'critical',
+        source: 'cloud_log',
+        origin: 'Onecta',
+        summary: 'Erreur',
+        prevValue: null,
+        newValue: 'U0',
+        dedupKey: 'exp_ev_hvac',
+        occurredAt: new Date('2026-12-15T11:05:00.000Z'),
+      },
+      {
+        deviceId: 'bk_dev_1',
+        roomId: 10,
+        vendor: 'xsense',
+        domain: 'security',
+        eventType: 'security_alarm',
+        severity: 'info',
+        source: 'state_diff',
+        origin: 'Poll',
+        summary: 'Test',
+        prevValue: null,
+        newValue: null,
+        dedupKey: 'exp_ev_sec',
+        occurredAt: new Date('2026-12-15T11:10:00.000Z'),
+      },
+    ]);
+    await db.insert(schema.collectionLogs).values({
+      executedAt: new Date('2026-12-15T12:30:00.000Z'),
+      trigger: 'manual',
+      devicesCount: 1,
+      readingsInserted: 0,
+      status: 'error',
+      errorMessage: 'boom',
+      durationMs: 50,
+    });
+
+    const expNoSessions = await exportBackupArchive({ metricsRange: '30d', includeEncryptedSessions: false });
+    const redactedDaikin = expNoSessions.archive.data.vendorConnections.find((v) => v.vendor === 'daikin');
+    expect(redactedDaikin?.accessToken).toBeNull();
+    expect(redactedDaikin?.status).toBe('disconnected');
+
+    const exp90d = await exportBackupArchive({ metricsRange: '90d', includeEncryptedSessions: true });
+    expect(exp90d.archive.data.deviceEvents?.length).toBeGreaterThanOrEqual(4);
+    expect(exp90d.archive.data.meterReadings?.length).toBeGreaterThanOrEqual(2);
+
+    const expNone = await exportBackupArchive({ metricsRange: 'none', includeEncryptedSessions: false });
+    expect(expNone.archive.data.metricReadings).toHaveLength(0);
+
     await client.close();
   }, 30_000);
+
+  it('validates malformed buffers, versions, checksums, and sanitizers in parseAndValidateBackupBuffer', () => {
+    expect(() => parseAndValidateBackupBuffer(Buffer.alloc(0))).toThrow(/vide/i);
+    expect(() => parseAndValidateBackupBuffer(Buffer.from([0x1f, 0x8b, 0x00, 0x01]))).toThrow(/Gzip/i);
+    expect(() => parseAndValidateBackupBuffer(Buffer.from('not-json', 'utf8'))).toThrow(/JSON/i);
+    expect(() => parseAndValidateBackupBuffer(Buffer.from(JSON.stringify({ format: 'wrong' })))).toThrow(/non reconnu/i);
+    expect(() =>
+      parseAndValidateBackupBuffer(Buffer.from(JSON.stringify({ format: BACKUP_FORMAT, version: 99, data: {} })))
+    ).toThrow(/Version/i);
+    expect(() =>
+      parseAndValidateBackupBuffer(Buffer.from(JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION })))
+    ).toThrow(/manquante/i);
+    expect(() =>
+      parseAndValidateBackupBuffer(
+        Buffer.from(
+          JSON.stringify({
+            format: BACKUP_FORMAT,
+            version: BACKUP_VERSION,
+            integrity: { algorithm: 'md5', dataSha256: 'abc' },
+            data: {},
+          })
+        )
+      )
+    ).toThrow(/SHA-256/i);
+
+    const mixedData = {
+      rooms: [{ id: 1, name: 'R', icon: 'Home', color: '#fff', targetTempMin: 19, targetTempMax: 22, targetHumidityMin: 40, targetHumidityMax: 60, createdAt: 'not-a-date' }],
+      devices: [
+        { id: 'd1', name: 'D1', primaryVendor: 'unknown_v', category: 'hybrid', energyMode: 'add_ele', lastSeenAt: 'invalid', isOnline: true, isMonitored: true },
+        { id: 'd2', name: 'D2', primaryVendor: 'tuya', category: 'contact', energyMode: 'integration', lastSeenAt: null, isOnline: false, isMonitored: true },
+        { id: 'd3', name: 'D3', primaryVendor: 'tuya', category: 'bogus', energyMode: 'bogus', lastSeenAt: '2026-12-01T00:00:00Z', isOnline: true, isMonitored: true },
+      ],
+      metricReadings: [
+        { id: 1, deviceId: 'd1', roomId: 1, recordedAt: 'bad', powerW: 10, energySource: 'add_ele', coverState: 'open' },
+        { id: 2, deviceId: 'd1', roomId: 1, recordedAt: '2026-12-01T00:00:00Z', powerW: 10, energySource: 'add_ele', coverState: 'open' },
+        { id: 3, deviceId: 'd2', roomId: 1, recordedAt: '2026-12-01T00:00:00Z', powerW: 0, energySource: 'integration', coverState: 'partial' },
+        { id: 4, deviceId: 'd3', roomId: 1, recordedAt: '2026-12-01T00:00:00Z', powerW: 0, energySource: 'other', coverState: 'closed' },
+        { id: 5, deviceId: 'd3', roomId: 1, recordedAt: '2026-12-01T00:00:00Z', powerW: 0, energySource: null, coverState: 'unknown' },
+      ],
+      deviceVendorLinks: [],
+      tariffPeriods: [],
+      automations: [],
+      vendorConnections: [],
+      collectionLogs: [],
+    };
+    const parsed = parseAndValidateBackupBuffer(
+      Buffer.from(
+        JSON.stringify({
+          format: BACKUP_FORMAT,
+          version: BACKUP_VERSION,
+          integrity: { algorithm: 'sha256', dataSha256: computeBackupDataSha256(mixedData) },
+          data: mixedData,
+        })
+      )
+    );
+    expect(parsed.warnings.some((w) => w.includes('unknown_v'))).toBe(true);
+    expect(parsed.archive.data.devices[0]?.category).toBe('hybrid');
+    expect(parsed.archive.data.devices[0]?.energyMode).toBe('add_ele');
+    expect(parsed.archive.data.devices[1]?.energyMode).toBe('integration');
+    expect(parsed.archive.data.devices[2]?.category).toBe('other');
+    const coverStates = parsed.archive.data.metricReadings.map((r) => r.coverState);
+    expect(coverStates).toEqual(expect.arrayContaining(['open', 'partial', 'closed', 'unknown']));
+  });
 });

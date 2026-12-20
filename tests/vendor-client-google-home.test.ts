@@ -531,4 +531,34 @@ describe('google-home-client', () => {
     );
     await expect(fetchGoogleHomeViaSdm('tok', 'p')).rejects.toThrow(/500/);
   });
+
+  it('covers non-JSON token errors and MCP graceful .catch fallbacks', async () => {
+    stubGoogleEnv('mcp', 'proj-1');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('not-json', { status: 500 }))
+    );
+    await expect(
+      exchangeGoogleCodeForTokens({ code: 'bad', redirectUri: 'https://app/cb' })
+    ).rejects.toThrow();
+    await expect(refreshGoogleAccessToken('bad-rt')).rejects.toThrow();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const body = String(init?.body ?? '');
+        if (body.includes('"initialize"')) {
+          return new Response('not-json', { status: 200, headers: { 'mcp-session-id': 's1' } });
+        }
+        if (body.includes('home_graph') || body.includes('list_devices') || body.includes('resources/list')) {
+          throw new Error('mcp sub-call failed');
+        }
+        if (String(input).includes('/mcp')) {
+          return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }), { status: 200 });
+        }
+        return new Response('err', { status: 500 });
+      })
+    );
+    await expect(fetchGoogleHomeViaMcp('tok')).rejects.toThrow();
+  });
 });

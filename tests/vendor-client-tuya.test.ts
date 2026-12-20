@@ -566,4 +566,75 @@ describe('tuya-client', () => {
       )
     ).toMatchObject({ batteryPct: 15, contactOpen: false });
   });
+
+  it('sorts unsorted Tuya report/device logs and handles sub-request failures gracefully', async () => {
+    stubTuyaEnv('weu', 'uid-1');
+    const fetchMock = makeTuyaFetchRouter((url) => {
+      if (url.pathname.includes('/report-logs')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            result: {
+              logs: [
+                { code: 'doorcontact_state', value: 'true', event_time: 1_700_000_200_000 },
+                { code: 'doorcontact_state', value: 'false', event_time: 1_700_000_100_000 },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.pathname.includes('/logs')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            result: {
+              logs: [
+                { code: 'switch_1', value: 'true', event_time: 1_700_000_300_000 },
+                { code: 'switch_1', value: 'false', event_time: 1_700_000_050_000 },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.pathname.includes('/users/uid-1/homes')) {
+        return new Response(JSON.stringify({ success: true, result: [{ home_id: 'h1' }] }), { status: 200 });
+      }
+      if (url.pathname.includes('/homes/h1/rooms')) {
+        return new Response('err', { status: 500 });
+      }
+      if (url.pathname.includes('/homes/h1/devices')) {
+        return new Response('err', { status: 500 });
+      }
+      if (url.pathname.includes('/automations')) {
+        return new Response('err', { status: 500 });
+      }
+      return new Response(JSON.stringify({ success: true, result: [] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const reportLogs = await fetchTuyaDeviceReportLogs({
+      deviceId: 'd1',
+      codes: ['doorcontact_state'],
+      startTimeMs: 1_700_000_000_000,
+      endTimeMs: 1_700_000_500_000,
+    });
+    expect(reportLogs).toHaveLength(2);
+    expect(reportLogs[0].eventTimeMs).toBeLessThan(reportLogs[1].eventTimeMs);
+
+    const devLogs = await fetchTuyaDeviceLogs({
+      deviceId: 'd1',
+      startTimeMs: 1_700_000_000_000,
+      endTimeMs: 1_700_000_500_000,
+    });
+    expect(devLogs).toHaveLength(2);
+    expect(devLogs[0].eventTimeMs).toBeLessThan(devLogs[1].eventTimeMs);
+
+    const roomMap = await fetchTuyaRoomMapping([]);
+    expect(roomMap.deviceRoomMap.size).toBe(0);
+
+    const autos = await fetchTuyaAutomations();
+    expect(autos.automations).toEqual([]);
+  });
 });

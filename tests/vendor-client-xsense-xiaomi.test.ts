@@ -810,5 +810,85 @@ describe('xiaomi-client', () => {
     const srpRes = await fetchXSenseInventoryWithSession(null);
     expect(srpRes.session.accessToken).toBe('at-srp');
     expect(srpRes.sessionRenewed).toBe(true);
+
+    // X-Sense graceful .catch fallbacks when STS (101003), rooms (102008), stations (103007), and shadow GET fail
+    vi.stubEnv('XSENSE_EMAIL', 'xs@example.com');
+    vi.stubEnv('XSENSE_PASSWORD', 'pass');
+    vi.stubEnv('XSENSE_REFRESH_TOKEN', 'ref-tok');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        const bodyStr = typeof init?.body === 'string' ? init.body : '';
+        if (url.includes('cognito-idp')) {
+          return new Response('not-json', { status: 500 });
+        }
+        if (bodyStr.includes('"101001"')) {
+          return new Response(JSON.stringify({ reCode: 200, reData: { cgtRegion: 'us-east-1', userPoolId: 'us-east-1_abc', clientId: 'cid' } }), { status: 200 });
+        }
+        if (bodyStr.includes('"102007"')) {
+          return new Response(JSON.stringify({ reCode: 200, reData: { houses: [{ houseId: 'h1', houseName: 'Maison', mqttRegion: 'us-east-1' }] } }), { status: 200 });
+        }
+        if (bodyStr.includes('"101003"') || bodyStr.includes('"102008"') || bodyStr.includes('"103007"')) {
+          throw new Error('sub-call fail');
+        }
+        return new Response('not-json', { status: 200 });
+      })
+    );
+    await expect(
+      fetchXSenseInventoryWithSession({
+        idToken: 'id',
+        accessToken: 'acc',
+        refreshToken: 'ref',
+        expiresAtMs: Date.now() + 3600_000,
+        clientId: 'cid',
+        region: 'us-east-1',
+      })
+    ).resolves.toMatchObject({ houseIds: ['h1'] });
+
+    // Cognito non-JSON error handling
+    await expect(
+      fetchXSenseInventoryWithSession({
+        idToken: 'old-id',
+        accessToken: 'old-acc',
+        refreshToken: 'old-ref',
+        expiresAtMs: Date.now() - 10_000,
+        clientId: 'cid',
+        region: 'us-east-1',
+      })
+    ).rejects.toThrow();
+
+    // Xiaomi multi-hop redirect chain missing serviceToken + encrypted response fallback
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response('&&&START&&&{"_sign":"s","qs":"?sid=xiaomiio","callback":"https://sts.api.io.mi.com/sts"}', { status: 200 })
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            '&&&START&&&{"userId":"123","ssecurity":"' + Buffer.from('0123456789abcdef').toString('base64') + '","nonce":1,"location":"https://sts.api.io.mi.com/step1"}',
+            { status: 200 }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response('', { status: 302, headers: { location: 'https://sts.api.io.mi.com/step2' } })
+        )
+        .mockResolvedValueOnce(new Response('ok-no-cookie', { status: 200 }))
+    );
+    await expect(
+      loginXiaomiWithCredentials({ username: 'u@example.com', password: 'pw', region: 'de' })
+    ).rejects.toThrow(/serviceToken/i);
+
+    // Xiaomi encrypted response body fallback in fetchXiaomiInventory
+    const ssecBuf = Buffer.from('0123456789abcdef');
+    const ssecB64 = ssecBuf.toString('base64');
+    const xiSess = { userId: '123', ssecurity: ssecB64, serviceToken: 'tok', region: 'de' as const };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('invalid-encrypted-body', { status: 200 }))
+    );
+    await expect(fetchXiaomiInventory(xiSess)).rejects.toThrow();
   });
 });

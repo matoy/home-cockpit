@@ -45,12 +45,14 @@ import * as hcClient from '@/lib/vendors/home-connect-client';
 import {
   collectGoogleHomeReadingsInDb,
   disconnectGoogleHome,
+  googleHomePlugin,
   saveGoogleHomeConnection,
   syncGoogleHomeDevices,
   syncRoomsFromGoogleHome,
 } from '@/lib/services/vendors/google-home-sync';
 import {
   collectDaikinReadingsInDb,
+  daikinPlugin,
   disconnectDaikin,
   saveDaikinConnection,
   syncDaikinDevices,
@@ -58,6 +60,7 @@ import {
 import {
   collectHomeConnectStatusInDb,
   disconnectHomeConnect,
+  homeConnectPlugin,
   parseHomeConnectEnvFromMode,
   saveHomeConnectConnection,
   syncHomeConnectDevices,
@@ -144,6 +147,18 @@ describe('vendor sync services: google-home, daikin, home-connect (PGlite live D
     const roomsRes = await syncRoomsFromGoogleHome();
     expect(roomsRes.mode).toBe('live');
 
+    // Plugin helpers, room reassignment & syncRooms error path
+    expect(await googleHomePlugin.isReadyForRoomSync?.(ctx.db)).toBe(true);
+    expect(
+      (await googleHomePlugin.collectReadings!({ db: ctx.db, monitoredDevices: [], now: new Date() })).updatedCount
+    ).toBe(0);
+    for (const d of ghDevs) {
+      await ctx.db.update(devices).set({ roomId: null }).where(eq(devices.id, d.id));
+    }
+    expect((await syncRoomsFromGoogleHome()).assignedDevicesCount).toBeGreaterThanOrEqual(1);
+    vi.mocked(ghClient.fetchGoogleHomeInventory).mockRejectedValueOnce(new Error('gh room err'));
+    await expect(syncRoomsFromGoogleHome()).rejects.toThrow(/gh room err/);
+
     vi.mocked(ghClient.fetchGoogleHomeInventory).mockRejectedValueOnce(new Error('gh err'));
     await expect(syncGoogleHomeDevices()).rejects.toThrow(/gh err/);
 
@@ -223,6 +238,20 @@ describe('vendor sync services: google-home, daikin, home-connect (PGlite live D
 
     vi.mocked(dkClient.fetchDaikinInventory).mockRejectedValueOnce(new Error('dk boom'));
     await expect(collectDaikinReadingsInDb(ctx.db, dkDevs, new Date())).rejects.toThrow(/dk boom/);
+
+    // Plugin collectReadings wrapper & 401 refresh retry inside collectDaikinReadingsInDb
+    expect(
+      (await daikinPlugin.collectReadings!({ db: ctx.db, monitoredDevices: [], now: new Date() })).updatedCount
+    ).toBe(0);
+    vi.mocked(dkClient.fetchDaikinInventory)
+      .mockRejectedValueOnce(new dkClient.DaikinApiError(401, 'expired'))
+      .mockResolvedValueOnce({ roomNames: [], devices: [] });
+    vi.mocked(dkClient.refreshDaikinAccessToken).mockResolvedValueOnce({
+      accessToken: 'at-dk-ref',
+      refreshToken: 'rt-dk-ref',
+      expiresInSec: 3600,
+    });
+    expect((await collectDaikinReadingsInDb(ctx.db, dkDevs, new Date())).devicesCount).toBe(dkDevs.length);
 
     await disconnectDaikin();
     const [conn] = await ctx.db
@@ -304,6 +333,20 @@ describe('vendor sync services: google-home, daikin, home-connect (PGlite live D
     await expect(collectHomeConnectStatusInDb(ctx.db, hcDevs, new Date())).rejects.toThrow(
       /hc boom/
     );
+
+    // Plugin collectReadings wrapper & 401 refresh retry inside collectHomeConnectStatusInDb
+    expect(
+      (await homeConnectPlugin.collectReadings!({ db: ctx.db, monitoredDevices: [], now: new Date() })).updatedCount
+    ).toBe(0);
+    vi.mocked(hcClient.fetchHomeConnectInventory)
+      .mockRejectedValueOnce(new hcClient.HomeConnectApiError(401, 'expired'))
+      .mockResolvedValueOnce({ roomNames: [], devices: [] });
+    vi.mocked(hcClient.refreshHomeConnectAccessToken).mockResolvedValueOnce({
+      accessToken: 'at-hc-ref',
+      refreshToken: 'rt-hc-ref',
+      expiresInSec: 3600,
+    });
+    expect((await collectHomeConnectStatusInDb(ctx.db, hcDevs, new Date())).devicesCount).toBe(hcDevs.length);
 
     await disconnectHomeConnect();
     const [conn] = await ctx.db

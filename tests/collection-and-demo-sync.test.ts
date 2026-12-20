@@ -272,5 +272,58 @@ describe('collection-service & demo-store live vendor sync branches', () => {
     });
     const log2 = await runCollection('schedule');
     expect(log2.status).toBe('success');
+
+    // Error path when Tuya IS configured and fetchTuyaDevices / token throws
+    vi.mocked(tuyaClient.getTuyaConfig).mockReturnValue({
+      configured: true,
+      accessId: 'id',
+      accessSecret: 'sec',
+      region: 'eu',
+      userUid: 'u',
+      baseUrl: 'https://openapi.tuyaeu.com',
+    });
+    vi.mocked(tuyaClient.fetchTuyaDevices).mockRejectedValueOnce(new Error('tuya down'));
+    vi.mocked(tuyaClient.fetchBatchStatuses).mockRejectedValueOnce(new Error('tuya batch down'));
+    const logErr = await runCollection('manual');
+    expect(logErr.status).toBe('error');
+    expect(logErr.errorMessage).toMatch(/tuya/i);
+
+    // Secondary-only error path when sole active vendor throws (with empty devices)
+    vi.mocked(tuyaClient.getTuyaConfig).mockReturnValue({
+      configured: false,
+      accessId: '',
+      accessSecret: '',
+      region: 'eu',
+      userUid: '',
+      baseUrl: 'https://openapi.tuyaeu.com',
+    });
+    vi.mocked(kasaClient.getKasaConfig).mockReturnValue({
+      configured: true,
+      email: 'k@example.com',
+      password: 'pw',
+      region: 'eu',
+      cloudUrl: 'https://eu-wap.tplinkcloud.com',
+      explicitCloudUrl: false,
+      terminalUuid: '00000000-0000-4000-8000-000000000001',
+    });
+    vi.mocked(somfyClient.getSomfyConfig).mockReturnValue({
+      configured: false,
+      email: '',
+      password: '',
+      region: 'eu',
+      baseUrl: 'https://ha101-1.overkiz.com',
+      gatewayIp: null,
+      gatewayMac: null,
+    });
+    vi.mocked(xsenseClient.getXSenseConfig).mockReturnValue({
+      configured: false,
+      email: '',
+      password: '',
+      refreshToken: null,
+      apiUrl: 'https://api.x-sense-iot.com',
+    });
+    vi.mocked(kasaClient.fetchKasaInventory).mockRejectedValueOnce(new Error('kasa offline'));
+    const secErr = await runCollection('manual');
+    expect(secErr.status).toBe('success');
   });
 });

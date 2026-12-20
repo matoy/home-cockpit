@@ -649,5 +649,40 @@ describe('conso-api-client', () => {
       mode: 'full',
     });
     expect(hcInv.devices.length).toBe(4);
+
+    // Non-JSON / error paths in Somfy & Home Connect
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/login')) {
+        return new Response('not-json', { status: 500 });
+      }
+      if (url.includes('/setup')) {
+        return new Response('not-json', { status: 502 });
+      }
+      if (url.includes('/history/executions')) {
+        return new Response('not-json', { status: 200 });
+      }
+      return new Response('not-json', { status: 500 });
+    });
+    await expect(
+      somfyCloudLogin({
+        email: 's@example.com',
+        password: 'pw',
+        region: 'eu',
+        baseUrl: 'https://somfy.test',
+        gatewayIp: null,
+        gatewayMac: null,
+        configured: true,
+      })
+    ).rejects.toThrow(/500/);
+    await expect(fetchSomfySetup('https://somfy.test', 'cookie=1')).rejects.toThrow(/502/);
+    expect(await fetchSomfyHistoryExecutions('https://somfy.test', 'cookie=1')).toEqual([]);
+
+    vi.stubEnv('SIEMENS_HOME_CONNECT_CLIENT_ID', 'hc-id');
+    vi.stubEnv('SIEMENS_HOME_CONNECT_CLIENT_SECRET', 'hc-sec');
+    await expect(
+      exchangeHomeConnectCodeForTokens({ env: 'prod', code: 'bad', redirectUri: 'https://app/cb' })
+    ).rejects.toThrow(/500/);
+    await expect(refreshHomeConnectAccessToken({ env: 'prod', refreshToken: 'bad' })).rejects.toThrow(/500/);
   });
 });

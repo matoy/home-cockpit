@@ -282,4 +282,234 @@ describe('device-events engine & cloud history parsers', () => {
     expect(enSomfy.summary).toBe('Commande open');
     expect(enSomfy.origin).toBe('Somfy · TaHoma');
   });
+
+  it('diffs cover tilt, Daikin error/fan/mode transitions, X-Sense CO/muted/fault, Xiaomi mode & Tuya security fallback', () => {
+    const now = new Date('2026-12-20T12:00:00.000Z');
+
+    // Cover tilt & state change + tamper alarm + critical low battery (<=10%)
+    const contactTamper = diffDeviceStateEvents({
+      deviceId: 'c1',
+      roomId: 1,
+      vendor: 'tuya',
+      occurredAt: now,
+      previous: {
+        name: 'Fenêtre',
+        primaryVendor: 'tuya',
+        category: 'contact',
+        tuyaCategory: 'mcs',
+        isOnline: false,
+        lastBatteryPct: 50,
+        lastContactOpen: true,
+        lastRawStatus: [{ code: 'tamper_alarm', value: false }],
+      },
+      current: {
+        name: 'Fenêtre',
+        primaryVendor: 'tuya',
+        category: 'contact',
+        tuyaCategory: 'mcs',
+        isOnline: true,
+        lastBatteryPct: 8,
+        lastContactOpen: false,
+        lastRawStatus: [{ code: 'tamper_alarm', value: 'alarm' }],
+      },
+    });
+    expect(contactTamper.some((e) => e.eventType === 'device_online')).toBe(true);
+    expect(contactTamper.some((e) => e.eventType === 'low_battery' && e.severity === 'critical')).toBe(true);
+    expect(contactTamper.some((e) => e.eventType === 'contact_closed')).toBe(true);
+    expect(contactTamper.some((e) => e.eventType === 'contact_tamper')).toBe(true);
+
+    // Somfy tilt change
+    const tiltEvents = diffDeviceStateEvents({
+      deviceId: 'sh1',
+      roomId: 1,
+      vendor: 'somfy',
+      occurredAt: now,
+      previous: {
+        name: 'BSO',
+        primaryVendor: 'somfy',
+        category: 'other',
+        tuyaCategory: 'ExteriorVenetianBlind',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        lastRawStatus: [
+          { code: 'somfy:uiClass', value: 'ExteriorVenetianBlind' },
+          { code: 'core:ClosureState', value: 50 },
+          { code: 'core:SlateOrientationState', value: 20 },
+        ],
+      },
+      current: {
+        name: 'BSO',
+        primaryVendor: 'somfy',
+        category: 'other',
+        tuyaCategory: 'ExteriorVenetianBlind',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        lastRawStatus: [
+          { code: 'somfy:uiClass', value: 'ExteriorVenetianBlind' },
+          { code: 'core:ClosureState', value: 50 },
+          { code: 'core:SlateOrientationState', value: 65 },
+        ],
+      },
+    });
+    expect(tiltEvents.some((e) => e.eventType === 'cover_tilt')).toBe(true);
+
+    // Daikin mode change (while staying on), fan/options change, error raised & cleared
+    const dkEvents = diffDeviceStateEvents({
+      deviceId: 'dk1',
+      roomId: 1,
+      vendor: 'daikin',
+      occurredAt: now,
+      previous: {
+        name: 'PAC Salon',
+        primaryVendor: 'daikin',
+        category: 'climate',
+        tuyaCategory: 'climateControl',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        lastRawStatus: [
+          { code: 'daikin:onOff', value: 'on' },
+          { code: 'daikin:operationMode', value: 'heating' },
+          { code: 'daikin:targetTempC', value: 20 },
+          { code: 'daikin:fanSpeed', value: 'auto' },
+        ],
+      },
+      current: {
+        name: 'PAC Salon',
+        primaryVendor: 'daikin',
+        category: 'climate',
+        tuyaCategory: 'climateControl',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        lastRawStatus: [
+          { code: 'daikin:onOff', value: 'on' },
+          { code: 'daikin:operationMode', value: 'cooling' },
+          { code: 'daikin:targetTempC', value: 22 },
+          { code: 'daikin:fanSpeed', value: 'quiet' },
+          { code: 'daikin:powerful', value: true },
+          { code: 'daikin:econo', value: true },
+          { code: 'daikin:streamer', value: true },
+          { code: 'daikin:errorCode', value: 'U0' },
+        ],
+      },
+    });
+    expect(dkEvents.some((e) => e.eventType === 'hvac_mode')).toBe(true);
+    expect(dkEvents.some((e) => e.eventType === 'hvac_fan')).toBe(true);
+    expect(dkEvents.some((e) => e.eventType === 'hvac_error')).toBe(true);
+
+    // X-Sense muted/fault/cleared + elevated CO (>=50 ppm critical)
+    const xsMuted = diffDeviceStateEvents({
+      deviceId: 'xs1',
+      roomId: 1,
+      vendor: 'xsense',
+      occurredAt: now,
+      previous: {
+        name: 'Détecteur CO',
+        primaryVendor: 'xsense',
+        category: 'other',
+        tuyaCategory: 'CO',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        lastRawStatus: [
+          { code: 'xsense:unitType', value: 'smokeCoDetector' },
+          { code: 'xsense:alarmStatus', value: 'normal' },
+          { code: 'xsense:coPpm', value: 10 },
+        ],
+      },
+      current: {
+        name: 'Détecteur CO',
+        primaryVendor: 'xsense',
+        category: 'other',
+        tuyaCategory: 'CO',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        lastRawStatus: [
+          { code: 'xsense:unitType', value: 'smokeCoDetector' },
+          { code: 'xsense:alarmStatus', value: 'muted' },
+          { code: 'xsense:coPpm', value: 60 },
+        ],
+      },
+    });
+    expect(xsMuted.some((e) => e.eventType === 'security_muted')).toBe(true);
+    expect(xsMuted.some((e) => e.eventType === 'security_co_level' && e.severity === 'critical')).toBe(true);
+
+    // Xiaomi alert cleared + mode change
+    const miCleared = diffDeviceStateEvents({
+      deviceId: 'mi1',
+      roomId: 1,
+      vendor: 'xiaomi',
+      occurredAt: now,
+      previous: {
+        name: 'Purificateur',
+        primaryVendor: 'xiaomi',
+        category: 'other',
+        tuyaCategory: 'airPurifier',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        lastRawStatus: [
+          { code: 'xiaomi:unitType', value: 'smokeSensor' },
+          { code: 'xiaomi:smokeAlert', value: true },
+          { code: 'xiaomi:mode', value: 'auto' },
+        ],
+      },
+      current: {
+        name: 'Purificateur',
+        primaryVendor: 'xiaomi',
+        category: 'other',
+        tuyaCategory: 'airPurifier',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        lastRawStatus: [
+          { code: 'xiaomi:unitType', value: 'smokeSensor' },
+          { code: 'xiaomi:smokeAlert', value: false },
+          { code: 'xiaomi:mode', value: 'sleep' },
+        ],
+      },
+    });
+    expect(miCleared.some((e) => e.eventType === 'security_cleared')).toBe(true);
+    expect(miCleared.some((e) => e.eventType === 'security_mode')).toBe(true);
+
+    // Tuya security fallback (smoke/water/gas)
+    const tuyaSec = diffDeviceStateEvents({
+      deviceId: 'ty_sec_1',
+      roomId: 1,
+      vendor: 'tuya',
+      occurredAt: now,
+      previous: {
+        name: 'Détecteur Fumée',
+        primaryVendor: 'tuya',
+        category: 'other',
+        tuyaCategory: 'ywbj',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        lastRawStatus: [
+          { code: 'smoke_sensor_status', value: 'normal' },
+          { code: 'watersensor_state', value: 'alarm' },
+        ],
+      },
+      current: {
+        name: 'Détecteur Fumée',
+        primaryVendor: 'tuya',
+        category: 'other',
+        tuyaCategory: 'ywbj',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        lastRawStatus: [
+          { code: 'smoke_sensor_status', value: 'alarm' },
+          { code: 'watersensor_state', value: 'normal' },
+        ],
+      },
+    });
+    expect(tuyaSec.some((e) => e.eventType === 'security_alarm')).toBe(true);
+    expect(tuyaSec.some((e) => e.eventType === 'security_cleared')).toBe(true);
+  });
 });

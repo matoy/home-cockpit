@@ -1775,4 +1775,157 @@ describe('tariff-engine & dashboard aggregator', () => {
     expect(allAutos.rules.some((r) => r.diagnostics.some((d) => d.kind === 'empty_rule'))).toBe(true);
     expect(allAutos.rules.some((r) => r.health === 'disabled')).toBe(true);
   });
+
+  it('covers tariff reset/slot edge cases and aggregator range/room filters', () => {
+    const now = new Date('2026-12-20T12:00:00Z');
+    const prev = new Date('2026-12-20T11:30:00Z');
+    // Direct delta reset (current < previous, <= 10 kWh)
+    const resetRes = computeHybridEnergyKwh({
+      energyMode: 'hybrid',
+      powerW: 50,
+      currentAddEleKwh: 0.4,
+      previousAddEleKwh: 1.2,
+      previousSeenAt: prev,
+      now,
+    });
+    expect(resetRes.source).toBe('add_ele');
+    expect(resetRes.energyKwh).toBeCloseTo(0.4, 5);
+
+    // Degenerate HC slots
+    expect(isTimeInHcSlot('12:00', { start: '', end: '06:00' })).toBe(false);
+    expect(isTimeInHcSlot('12:00', { start: '12:00', end: '12:00' })).toBe(false);
+    expect(isTimeInHcSlot('13:00', { start: '12:00', end: '14:00' })).toBe(true);
+
+    // Empty & closed prorated fixed costs
+    expect(
+      computeProratedFixedCosts({
+        tariffs: [],
+        startMs: now.getTime(),
+        endMs: now.getTime(),
+        effectiveHours: 1,
+      })
+    ).toMatchObject({
+      subscriptionCostEur: 0,
+      fixedContributionsCostEur: 0,
+    });
+
+    const singleDay = computeProratedFixedCosts({
+      tariffs: [
+        {
+          id: 1,
+          label: 'Base',
+          startDate: '2026-01-01',
+          endDate: '2026-06-30',
+          mode: 'BASE',
+          baseRateEur: 0.2,
+          hpRateEur: null,
+          hcRateEur: null,
+          hcSlots: [],
+          tempoConfig: null,
+          monthlySubscriptionEur: 12,
+          vatRatePct: 20,
+          subscriptionVatRatePct: 5.5,
+          exciseRateEur: 0,
+          contributions: [],
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+      startMs: new Date('2026-12-20T00:00:00Z').getTime(),
+      endMs: new Date('2026-12-20T12:00:00Z').getTime(),
+      effectiveHours: 12,
+    });
+    expect(singleDay.subscriptionCostEur).toBeGreaterThan(0);
+
+    // Aggregator: 7d, 1y, numeric room filter & max_power_daily
+    const env: EnvStatus = {
+      mode: 'demo',
+      databaseConfigured: false,
+      tuyaConfigured: false,
+      tuyaUserUidConfigured: false,
+      tuyaRegion: 'eu',
+      kasaConfigured: false,
+      kasaRegion: 'eu',
+      homeConnectConfigured: false,
+      homeConnectConnected: false,
+      homeConnectEnv: 'prod',
+      somfyConfigured: false,
+      somfyRegion: 'eu',
+      daikinConfigured: false,
+      daikinConnected: false,
+      xsenseConfigured: false,
+      xiaomiConfigured: false,
+      xiaomiConnected: false,
+      xiaomiRegion: 'de',
+      appPasswordConfigured: false,
+      oidcConfigured: false,
+      oidcProviderName: null,
+      scheduleSecretConfigured: false,
+      googleHomeApiEnabled: false,
+      googleHomeConfigured: false,
+      googleHomeMode: 'mcp',
+      googleHomeConnected: false,
+      googleSdmProjectConfigured: false,
+      consoApiConfigured: true,
+      consoApiConnected: true,
+    };
+    const rooms: RoomRecord[] = [
+      {
+        id: 1,
+        name: 'Salon',
+        icon: 'Sofa',
+        color: '#3b82f6',
+        targetTempMin: 19,
+        targetTempMax: 22,
+        targetHumidityMin: 40,
+        targetHumidityMax: 60,
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    ];
+    const meterReadings: MeterReadingRecord[] = [
+      {
+        id: 1,
+        pointId: '12345678901234',
+        granularity: 'max_power_daily',
+        recordedAt: '2026-12-19T00:00:00Z',
+        dateKey: '2026-12-19',
+        energyKwh: null,
+        powerW: 5400,
+      },
+      {
+        id: 2,
+        pointId: '12345678901234',
+        granularity: 'daily_kwh',
+        recordedAt: '2026-12-18T00:00:00Z',
+        dateKey: '2026-12-18',
+        energyKwh: 9.2,
+        powerW: null,
+      },
+    ];
+    const p7d = buildDashboardPayload({
+      env,
+      range: '7d',
+      selectedRoomId: '1',
+      rooms,
+      devices: [],
+      readings: [],
+      meterReadings,
+      tariffs: [],
+      logs: [],
+      now,
+    });
+    expect(p7d.selectedRoomId).toBe('1');
+    const pAll = buildDashboardPayload({
+      env,
+      range: '365d',
+      selectedRoomId: 'all',
+      rooms,
+      devices: [],
+      readings: [],
+      meterReadings,
+      tariffs: [],
+      logs: [],
+      now,
+    });
+    expect(pAll.range).toBe('365d');
+  });
 });

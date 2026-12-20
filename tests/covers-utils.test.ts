@@ -294,5 +294,34 @@ describe('covers-utils: doesCoverCountInBadge & extractCoverSummary', () => {
     );
     expect(tuyaCover?.source).toBe('tuya');
     expect(tuyaCover?.moving).toBe(true);
+
+    // Exercise localized openPct formatters in es, de, it and compact summary with moving/battery/rssi/tilt
+    for (const locale of ['es', 'de', 'it'] as const) {
+      const partial = extractCoverSummary(
+        makeCoverDevice({
+          id: `sf_partial_${locale}`,
+          name: 'Volet Test',
+          primaryVendor: 'somfy',
+          tuyaCategory: 'RollerShutter',
+          lastRawStatus: [
+            { code: 'somfy:uiClass', value: 'RollerShutter' },
+            { code: 'somfy:protocol', value: 'io' },
+            { code: 'core:ClosureState', value: 60 },
+            { code: 'core:SlateOrientationState', value: 30 },
+            { code: 'core:MovingState', value: false },
+            { code: 'core:BatteryLevelState', value: 42 },
+            { code: 'core:DiscreteRSSILevelState', value: 'normal' },
+          ],
+        }),
+        locale
+      );
+      expect(partial?.state).toBe('partial');
+      expect(partial?.stateLabel).toContain('40');
+      expect(partial?.batteryPct).toBe(42);
+      expect(partial?.tiltPct).toBe(30);
+      const compact = formatCoverCompactSummary(partial!);
+      expect(compact).toContain('Somfy io');
+      expect(compact).toContain('40');
+    }
   });
 });
