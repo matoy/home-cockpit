@@ -148,10 +148,29 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main
           git checkout -B main origin/main
-          git merge --ff-only "$GITHUB_SHA" || git merge --no-edit -X theirs -m "chore(ci): sync dev into main" "$GITHUB_SHA"
-          node scripts/update-coverage-badge.mjs
-          if ! git diff --quiet README.md; then
-            git add README.md
-            git commit -m "chore(ci): update test coverage badge [skip ci]"
-          fi
+          git merge --ff-only "$GITHUB_SHA" || git merge --no-edit -m "chore(ci): sync dev into main" "$GITHUB_SHA"
           git push origin main
+
+      - name: Publish dynamic coverage badge JSON
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/update-coverage-badge.mjs coverage/coverage-summary.json /tmp/coverage.json
+          rm -rf /tmp/badges-branch
+          mkdir -p /tmp/badges-branch
+          cd /tmp/badges-branch
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch origin badges --depth=1 2>/dev/null; then
+            git checkout -B badges FETCH_HEAD
+          else
+            git checkout --orphan badges
+          fi
+          cp /tmp/coverage.json coverage.json
+          git add coverage.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(ci): update coverage badge"
+            git push origin badges
+          fi

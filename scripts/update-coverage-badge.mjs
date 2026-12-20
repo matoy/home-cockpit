@@ -1,9 +1,6 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-
-const COVERAGE_BADGE_PATTERN =
-  /(?:<!-- coverage-badge:start -->)?\[!\[Test Coverage\]\(https:\/\/img\.shields\.io\/badge\/Coverage-[^)]+\)\]\(vitest\.config\.mts\)(?:<!-- coverage-badge:end -->)?/;
 
 export function pickCoverageColor(pct) {
   if (pct >= 80) return '22C55E';
@@ -13,17 +10,15 @@ export function pickCoverageColor(pct) {
   return 'EF4444';
 }
 
-export function formatCoverageBadge(pct) {
-  const formatted = Number(pct.toFixed(1));
-  const color = pickCoverageColor(pct);
-  return `[![Test Coverage](https://img.shields.io/badge/Coverage-${formatted}%25-${color}?logo=vitest&logoColor=white)](vitest.config.mts)`;
-}
-
-export function replaceCoverageBadge(readmeContent, pct) {
-  if (!COVERAGE_BADGE_PATTERN.test(readmeContent)) {
-    throw new Error('Missing Test Coverage badge in README.md');
-  }
-  return readmeContent.replace(COVERAGE_BADGE_PATTERN, formatCoverageBadge(pct));
+export function buildCoverageBadgeJson(pct) {
+  return {
+    schemaVersion: 1,
+    label: 'Coverage',
+    message: `${Number(pct.toFixed(1))}%`,
+    color: pickCoverageColor(pct),
+    namedLogo: 'vitest',
+    logoColor: 'white',
+  };
 }
 
 function main() {
@@ -31,9 +26,9 @@ function main() {
   const summaryPath = process.argv[2]
     ? path.resolve(process.argv[2])
     : path.join(rootDir, 'coverage', 'coverage-summary.json');
-  const readmePath = process.argv[3]
+  const outputPath = process.argv[3]
     ? path.resolve(process.argv[3])
-    : path.join(rootDir, 'README.md');
+    : path.join(rootDir, 'coverage', 'coverage-badge.json');
 
   const summary = JSON.parse(readFileSync(summaryPath, 'utf8'));
   const total = summary?.total;
@@ -43,20 +38,14 @@ function main() {
     throw new Error(`Invalid coverage summary at ${summaryPath}: missing numeric total.lines.pct`);
   }
 
-  const currentReadme = readFileSync(readmePath, 'utf8');
-  const updatedReadme = replaceCoverageBadge(currentReadme, linesPct);
+  const badge = buildCoverageBadgeJson(linesPct);
+  mkdirSync(path.dirname(outputPath), { recursive: true });
+  writeFileSync(outputPath, `${JSON.stringify(badge, null, 2)}\n`, 'utf8');
 
-  if (updatedReadme !== currentReadme) {
-    writeFileSync(readmePath, updatedReadme, 'utf8');
-    console.log(
-      `Updated README.md coverage badge: ${Number(linesPct.toFixed(1))}% lines ` +
-        `(statements: ${total.statements?.pct}%, functions: ${total.functions?.pct}%, branches: ${total.branches?.pct}%)`
-    );
-  } else {
-    console.log(
-      `README.md coverage badge already up to date: ${Number(linesPct.toFixed(1))}% lines`
-    );
-  }
+  console.log(
+    `Generated coverage badge JSON at ${outputPath}: ${badge.message} lines ` +
+      `(statements: ${total.statements?.pct}%, functions: ${total.functions?.pct}%, branches: ${total.branches?.pct}%)`
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

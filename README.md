@@ -2,7 +2,7 @@
 
 [![CI (main)](https://github.com/matoy/home-cockpit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/matoy/home-cockpit/actions/workflows/ci.yml?query=branch%3Amain)
 [![CI (dev)](https://github.com/matoy/home-cockpit/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/matoy/home-cockpit/actions/workflows/ci.yml?query=branch%3Adev)
-[![Test Coverage](https://img.shields.io/badge/Coverage-91.2%25-22C55E?logo=vitest&logoColor=white)](vitest.config.mts)
+[![Test Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/matoy/home-cockpit/badges/coverage.json)](vitest.config.mts)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Ecosystems: 9 Vendors + Manual](https://img.shields.io/badge/Ecosystems-9_Vendors_%2B_Manual-6366F1)](#supported-ecosystems)
 [![i18n: EN | FR | ES | DE | IT](https://img.shields.io/badge/i18n-EN_%7C_FR_%7C_ES_%7C_DE_%7C_IT-10B981)](#key-features)
