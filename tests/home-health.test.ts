@@ -174,6 +174,8 @@ describe('computeHomeHealth', () => {
     });
     const report = computeHomeHealth(payload, 'fr');
     expect(report.status).toBe('healthy');
+    expect(report.criticalCount).toBe(0);
+    expect(report.warningCount).toBe(0);
     expect(report.totalIssues).toBe(0);
     expect(report.lowBatteryDevices).toHaveLength(0);
   });
@@ -260,7 +262,9 @@ describe('computeHomeHealth', () => {
     });
 
     const report = computeHomeHealth(payload, 'fr');
-    expect(report.status).toBe('warning');
+    expect(report.status).toBe('critical');
+    expect(report.criticalCount).toBe(2);
+    expect(report.warningCount).toBe(2);
     expect(report.lowBatteryDevices.map((d) => d.id)).toEqual(['batt10', 'batt20']);
     expect(report.offlineDevices.map((d) => d.id)).toEqual(['off1']);
     expect(report.openWithHvacRooms).toHaveLength(1);
@@ -300,6 +304,8 @@ describe('computeHomeHealth', () => {
 
     const report = computeHomeHealth(payload, 'en');
     expect(report.status).toBe('critical');
+    expect(report.criticalCount).toBe(2);
+    expect(report.warningCount).toBe(0);
     expect(report.safetyAlerts).toHaveLength(1);
     expect(report.vendorIssues).toHaveLength(1);
     expect(report.totalIssues).toBe(2);
@@ -402,6 +408,8 @@ describe('computeHomeHealth', () => {
       tuyaCategory: 'kasa_plug',
     });
     expect(report.vendorIssues).toHaveLength(0);
+    expect(report.criticalCount).toBe(0);
+    expect(report.warningCount).toBe(1);
     expect(report.totalIssues).toBe(1);
     expect(report.status).toBe('warning');
   });

@@ -32,16 +32,12 @@ import {
 import { APP_VERSION_INFO } from '@/lib/app-version';
 import { OverviewTab } from './OverviewTab';
 import { CustomRangePicker } from './CustomRangePicker';
-import { doesCoverCountInBadge, extractCoverSummary } from '@/lib/covers-utils';
 import {
   canShiftCustomRangeForward,
   formatCompactRangeLabel,
   shiftCustomRange,
 } from '@/lib/date-range-utils';
-import { computeHomeHealth } from '@/lib/home-health';
-import { extractDaikinSummary, isDaikinHvacDevice } from '@/lib/vendors/daikin-display';
-import { extractXSenseSummary, isXSenseSecurityDevice } from '@/lib/vendors/xsense-display';
-import { extractXiaomiSummary, isXiaomiSecurityOrHomeDevice } from '@/lib/vendors/xiaomi-display';
+import { computeNavTabBadges } from '@/lib/nav-badges';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeToggle } from './ThemeToggle';
 import { useI18n } from './I18nProvider';
@@ -513,15 +509,7 @@ export function DashboardApp({
   }
 
   const lastLog = data.logs[0];
-  const {
-    connectedSystemsCount,
-    systemScopedDevices,
-    roomDeviceCounts,
-    openCoversCount,
-    activeHvacCount,
-    activeSecurityAlertsCount,
-  } = useMemo(() => {
-    const connectedCount = data.vendors.filter((v) => v.connected).length;
+  const { systemScopedDevices, roomDeviceCounts } = useMemo(() => {
     const activeSystem = data.selectedSystem;
     const scopedDevices =
       activeSystem === 'all'
@@ -535,51 +523,14 @@ export function DashboardApp({
       }
     }
 
-    let coversOpen = 0;
-    let hvacActive = 0;
-    let securityAlerts = 0;
-
-    for (const d of data.devices) {
-      if (data.selectedSystem !== 'all' && !d.systems.includes(data.selectedSystem)) {
-        continue;
-      }
-      if (data.selectedRoomId !== 'all' && String(d.roomId) !== data.selectedRoomId) {
-        continue;
-      }
-
-      const cover = extractCoverSummary(d, locale);
-      if (cover !== null && doesCoverCountInBadge(cover.state, d.invertCoverBadge)) {
-        coversOpen++;
-      }
-
-      if (isDaikinHvacDevice(d)) {
-        const summary = extractDaikinSummary(d.lastRawStatus, locale);
-        if (summary?.isOn) {
-          hvacActive++;
-        }
-      }
-
-      if (isXSenseSecurityDevice(d) || isXiaomiSecurityOrHomeDevice(d)) {
-        const xs = extractXSenseSummary(d.lastRawStatus, locale);
-        const mi = extractXiaomiSummary(d.lastRawStatus, locale);
-        if (xs?.isAlert || mi?.isAlert) {
-          securityAlerts++;
-        }
-      }
-    }
-
     return {
-      connectedSystemsCount: connectedCount,
       systemScopedDevices: scopedDevices,
       roomDeviceCounts: roomCounts,
-      openCoversCount: coversOpen,
-      activeHvacCount: hvacActive,
-      activeSecurityAlertsCount: securityAlerts,
     };
-  }, [data.devices, data.vendors, data.selectedSystem, data.selectedRoomId, locale]);
+  }, [data.devices, data.selectedSystem]);
 
-  const healthIssuesCount = useMemo(
-    () => computeHomeHealth(data, locale).totalIssues,
+  const { badges: navBadges } = useMemo(
+    () => computeNavTabBadges(data, locale),
     [data, locale]
   );
 
@@ -590,100 +541,178 @@ export function DashboardApp({
     { id: '365d', label: t('header.range365d') },
   ];
 
+  type NavBadgePill = {
+    tone: 'emerald' | 'amber' | 'rose';
+    value: number;
+    title: string;
+  };
+
   type NavTabItem = {
     id: TabId;
     label: string;
     title?: string;
     icon: typeof LayoutGrid;
-    badge?: number;
+    badges?: NavBadgePill[];
+  };
+
+  const makeTabBadges = (
+    tabId: TabId,
+    labels: Partial<{
+      count: 'nav.badge.devicesCount' | 'nav.badge.roomsCount' | 'nav.badge.systemsCount' | 'nav.badge.automationsCount';
+      warning:
+        | 'nav.badge.healthWarning'
+        | 'nav.badge.climateWarning'
+        | 'nav.badge.contactsWarning'
+        | 'nav.badge.coversWarning'
+        | 'nav.badge.hvacWarning'
+        | 'nav.badge.securityWarning'
+        | 'nav.badge.automationsWarning';
+      critical:
+        | 'nav.badge.healthCritical'
+        | 'nav.badge.climateCritical'
+        | 'nav.badge.contactsCritical'
+        | 'nav.badge.coversCritical'
+        | 'nav.badge.securityCritical'
+        | 'nav.badge.systemsCritical'
+        | 'nav.badge.automationsCritical';
+    }>
+  ): NavBadgePill[] => {
+    const entry = navBadges[tabId];
+    const pills: NavBadgePill[] = [];
+    if (entry.count && entry.count > 0 && labels.count) {
+      pills.push({
+        tone: 'emerald',
+        value: entry.count,
+        title: t(labels.count, { count: entry.count }),
+      });
+    }
+    if (entry.warning && entry.warning > 0 && labels.warning) {
+      pills.push({
+        tone: 'amber',
+        value: entry.warning,
+        title: t(labels.warning, { count: entry.warning }),
+      });
+    }
+    if (entry.critical && entry.critical > 0 && labels.critical) {
+      pills.push({
+        tone: 'rose',
+        value: entry.critical,
+        title: t(labels.critical, { count: entry.critical }),
+      });
+    }
+    return pills;
   };
 
   const tabGroups: Array<{
     id: string;
     label: string;
-    badgeTone: 'amber' | 'emerald';
     tabs: NavTabItem[];
   }> = [
     {
       id: 'monitoring',
       label: t('nav.groupMonitoring'),
-      badgeTone: 'amber',
       tabs: [
         { id: 'overview', label: t('nav.overview'), icon: LayoutGrid },
         {
           id: 'health',
           label: t('nav.health'),
           icon: HeartPulse,
-          badge: healthIssuesCount > 0 ? healthIssuesCount : undefined,
+          badges: makeTabBadges('health', {
+            warning: 'nav.badge.healthWarning',
+            critical: 'nav.badge.healthCritical',
+          }),
         },
         { id: 'energy', label: t('nav.energy'), icon: BarChart3 },
         {
           id: 'climate',
           label: t('nav.climate'),
           icon: Thermometer,
-          badge: data.kpis.climateAlertsCount > 0 ? data.kpis.climateAlertsCount : undefined,
+          badges: makeTabBadges('climate', {
+            warning: 'nav.badge.climateWarning',
+            critical: 'nav.badge.climateCritical',
+          }),
         },
         {
           id: 'contacts',
           label: t('nav.contacts'),
           icon: DoorOpen,
-          badge: data.contacts.summary.openCountNow,
+          badges: makeTabBadges('contacts', {
+            warning: 'nav.badge.contactsWarning',
+            critical: 'nav.badge.contactsCritical',
+          }),
         },
       ],
     },
     {
       id: 'equipment',
       label: t('nav.groupEquipment'),
-      badgeTone: 'amber',
       tabs: [
         {
           id: 'covers',
           label: t('nav.covers'),
           icon: Blinds,
-          badge: openCoversCount > 0 ? openCoversCount : undefined,
+          badges: makeTabBadges('covers', {
+            warning: 'nav.badge.coversWarning',
+            critical: 'nav.badge.coversCritical',
+          }),
         },
         {
           id: 'hvac',
           label: t('nav.hvac'),
           icon: Wind,
-          badge: activeHvacCount > 0 ? activeHvacCount : undefined,
+          badges: makeTabBadges('hvac', {
+            warning: 'nav.badge.hvacWarning',
+          }),
         },
         {
           id: 'security',
           label: t('nav.security'),
           icon: ShieldAlert,
-          badge: activeSecurityAlertsCount > 0 ? activeSecurityAlertsCount : undefined,
+          badges: makeTabBadges('security', {
+            warning: 'nav.badge.securityWarning',
+            critical: 'nav.badge.securityCritical',
+          }),
         },
       ],
     },
     {
       id: 'management',
       label: t('nav.groupManagement'),
-      badgeTone: 'emerald',
       tabs: [
         {
           id: 'devices',
           label: t('nav.devices'),
           icon: Cpu,
-          badge: data.devices.length > 0 ? data.devices.length : undefined,
+          badges: makeTabBadges('devices', {
+            count: 'nav.badge.devicesCount',
+          }),
         },
         {
           id: 'rooms',
           label: t('nav.rooms'),
           icon: Home,
-          badge: data.rooms.length > 0 ? data.rooms.length : undefined,
+          badges: makeTabBadges('rooms', {
+            count: 'nav.badge.roomsCount',
+          }),
         },
         {
           id: 'systems',
           label: t('nav.systems'),
           icon: Plug,
-          badge: connectedSystemsCount > 0 ? connectedSystemsCount : undefined,
+          badges: makeTabBadges('systems', {
+            count: 'nav.badge.systemsCount',
+            critical: 'nav.badge.systemsCritical',
+          }),
         },
         {
           id: 'automations',
           label: t('nav.automations'),
           icon: Workflow,
-          badge: data.automations.summary.warningCount,
+          badges: makeTabBadges('automations', {
+            count: 'nav.badge.automationsCount',
+            warning: 'nav.badge.automationsWarning',
+            critical: 'nav.badge.automationsCritical',
+          }),
         },
         { id: 'tariffs', label: t('nav.tariffs'), icon: Euro },
         { id: 'guide', label: t('nav.guide'), icon: BookOpen },
@@ -934,15 +963,24 @@ export function DashboardApp({
                   >
                     <Icon className="h-3.5 w-3.5" />
                     {tab.label}
-                    {tab.badge !== undefined && tab.badge > 0 && (
-                      <span
-                        className={
-                          group.badgeTone === 'emerald'
-                            ? 'rounded-full bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300'
-                            : 'rounded-full bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-amber-300'
-                        }
-                      >
-                        {tab.badge}
+                    {tab.badges && tab.badges.length > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        {tab.badges.map((pill) => (
+                          <span
+                            key={pill.tone}
+                            data-badge-tone={pill.tone}
+                            title={pill.title}
+                            className={
+                              pill.tone === 'emerald'
+                                ? 'rounded-full bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300'
+                                : pill.tone === 'rose'
+                                  ? 'rounded-full bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-rose-300'
+                                  : 'rounded-full bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.2 text-[10px] font-semibold text-amber-300'
+                            }
+                          >
+                            {pill.value}
+                          </span>
+                        ))}
                       </span>
                     )}
                   </button>

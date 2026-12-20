@@ -62,15 +62,29 @@ test.describe('Home Cockpit Dashboard (Demo Mode)', () => {
       await expect(nav.getByRole('button', { name: new RegExp(label) })).toBeVisible();
     }
 
-    // Config/Setup count badges are green while Monitoring alert/state badges stay amber
-    const devicesBadge = nav.getByRole('button', { name: /Devices/ }).locator('span');
-    await expect(devicesBadge).toHaveClass(/text-emerald-300/);
-    const roomsBadge = nav.getByRole('button', { name: /Rooms/ }).locator('span');
-    await expect(roomsBadge).toHaveClass(/text-emerald-300/);
+    // Config/Setup count badges are green while alerts/state badges use amber (warning) and rose (critical)
+    await expect(nav.getByRole('button', { name: /Devices/ }).locator('[data-badge-tone="emerald"]')).toBeVisible();
+    await expect(nav.getByRole('button', { name: /Rooms/ }).locator('[data-badge-tone="emerald"]')).toBeVisible();
+    await expect(nav.getByRole('button', { name: /Systems/ }).locator('[data-badge-tone="emerald"]')).toBeVisible();
+    await expect(nav.getByRole('button', { name: /Automations/ }).locator('[data-badge-tone="emerald"]')).toBeVisible();
 
-    const openingsBadge = nav.getByRole('button', { name: /Openings/ }).locator('span');
-    if (await openingsBadge.isVisible()) {
-      await expect(openingsBadge).toHaveClass(/text-amber-300/);
+    const openingsWarningBadge = nav
+      .getByRole('button', { name: /Openings/ })
+      .locator('[data-badge-tone="amber"]');
+    if (await openingsWarningBadge.isVisible()) {
+      await expect(openingsWarningBadge).toHaveClass(/text-amber-300/);
+    }
+    const coversWarningBadge = nav
+      .getByRole('button', { name: /Shutters & Blinds/ })
+      .locator('[data-badge-tone="amber"]');
+    if (await coversWarningBadge.isVisible()) {
+      await expect(coversWarningBadge).toHaveClass(/text-amber-300/);
+    }
+    const hvacWarningBadge = nav
+      .getByRole('button', { name: /HVAC & Heat Pumps/ })
+      .locator('[data-badge-tone="amber"]');
+    if (await hvacWarningBadge.isVisible()) {
+      await expect(hvacWarningBadge).toHaveClass(/text-amber-300/);
     }
 
     const footer = page.locator('footer');

@@ -81,6 +81,8 @@ export interface HomeHealthComfortAlert {
 export interface HomeHealthReport {
   status: 'healthy' | 'warning' | 'critical';
   totalIssues: number;
+  criticalCount: number;
+  warningCount: number;
   lowBatteryDevices: HomeHealthLowBatteryItem[];
   offlineDevices: HomeHealthOfflineItem[];
   exemptedOfflineDevices: HomeHealthOfflineItem[];
@@ -285,25 +287,25 @@ export function computeHomeHealth(
 
   const automationWarningsCount = data.automations.summary.warningCount;
 
-  const totalIssues =
-    lowBatteryDevices.length +
+  const criticalCount =
+    safetyAlerts.length + vendorIssues.length + lowBatteryDevices.length;
+
+  const warningCount =
     offlineDevices.length +
-    vendorIssues.length +
     openWithHvacRooms.length +
-    safetyAlerts.length +
     comfortAlerts.length +
     automationWarningsCount;
 
+  const totalIssues = criticalCount + warningCount;
+
   const status: HomeHealthReport['status'] =
-    safetyAlerts.length > 0 || vendorIssues.length > 0
-      ? 'critical'
-      : totalIssues > 0
-        ? 'warning'
-        : 'healthy';
+    criticalCount > 0 ? 'critical' : warningCount > 0 ? 'warning' : 'healthy';
 
   return {
     status,
     totalIssues,
+    criticalCount,
+    warningCount,
     lowBatteryDevices,
     offlineDevices,
     exemptedOfflineDevices,
