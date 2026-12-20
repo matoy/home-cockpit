@@ -15,7 +15,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov', 'json-summary'],
-      include: ['src/lib/**/*.ts', 'src/proxy.ts', 'src/app/api/**/*.ts'],
+      include: ['src/lib/**/*.ts', 'src/db/index.ts', 'src/proxy.ts', 'src/app/api/**/*.ts'],
       thresholds: {
         statements: 86,
         lines: 90,

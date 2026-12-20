@@ -1,4 +1,4 @@
-import { formatMacAddress } from '@/lib/tuya-client';
+import { formatMacAddress } from '@/lib/vendors/tuya-client';
 import { fetchWithTimeout } from '@/lib/http-utils';
 import { asRecord, toFiniteNumber } from '@/lib/utils';
 import type { RawDpStatus } from '@/types';

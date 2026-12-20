@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPgliteTestContext, type PgliteTestContext } from './helpers/pglite-db';
 
-vi.mock('@/lib/tuya-client', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/tuya-client')>('@/lib/tuya-client');
+vi.mock('@/lib/vendors/tuya-client', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/vendors/tuya-client')>('@/lib/vendors/tuya-client');
   return {
     ...actual,
     getTuyaConfig: vi.fn(),
@@ -52,7 +52,7 @@ vi.mock('@/lib/vendors/xsense-client', async () => {
   };
 });
 
-import * as tuyaClient from '@/lib/tuya-client';
+import * as tuyaClient from '@/lib/vendors/tuya-client';
 import * as somfyClient from '@/lib/vendors/somfy-client';
 import * as kasaClient from '@/lib/vendors/kasa-client';
 import * as xsenseClient from '@/lib/vendors/xsense-client';

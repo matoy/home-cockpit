@@ -31,7 +31,7 @@ import {
   fetchDeviceSpecification,
   fetchTuyaDevices,
   formatMacAddress,
-} from '@/lib/tuya-client';
+} from '@/lib/vendors/tuya-client';
 import { VENDOR_IDS } from '@/lib/vendors/registry';
 import type { CollectionLogRecord, VendorId } from '@/types';
 

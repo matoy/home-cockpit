@@ -118,7 +118,7 @@ export default function LoginPage() {
           )}
 
           {providers.oidcEnabled && providers.passwordEnabled && (
-            <div className="flex items-center gap-3 text-xs text-slate-500">
+            <div className="flex items-center gap-3 text-xs text-slate-400">
               <div className="h-px flex-1 bg-slate-800" />
               <span>{t('login.orSeparator')}</span>
               <div className="h-px flex-1 bg-slate-800" />
@@ -166,7 +166,7 @@ export default function LoginPage() {
           {!providers.passwordEnabled && error && <AlertBanner tone="error">{error}</AlertBanner>}
         </div>
 
-        <p className="mt-5 text-center text-xs text-slate-500">
+        <p className="mt-5 text-center text-xs text-slate-400">
           {providers.oidcEnabled && providers.passwordEnabled
             ? t('login.footerBoth', { provider: providerLabel, envVar: 'APP_PASSWORD' })
             : providers.oidcEnabled
@@ -176,7 +176,7 @@ export default function LoginPage() {
       </Card>
 
       <p
-        className="text-center font-mono text-[11px] text-slate-500"
+        className="text-center font-mono text-[11px] text-slate-400"
         title={t('footer.buildInfo', {
           version: APP_VERSION_INFO.version,
           sha: APP_VERSION_INFO.commitSha,

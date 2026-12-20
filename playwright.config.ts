@@ -28,7 +28,12 @@ export default defineConfig({
         {
           name: 'desktop-demo',
           use: { ...devices['Desktop Chrome'] },
-          testMatch: ['dashboard.spec.ts', 'auth-and-i18n.spec.ts', 'functional-flows.spec.ts'],
+          testMatch: [
+            'dashboard.spec.ts',
+            'auth-and-i18n.spec.ts',
+            'functional-flows.spec.ts',
+            'accessibility-and-perf.spec.ts',
+          ],
         },
         {
           name: 'mobile-demo',

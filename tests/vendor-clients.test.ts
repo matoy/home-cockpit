@@ -7,7 +7,7 @@ import {
   autoDetectDpConfig,
   extractMetricsFromStatus,
   formatMacAddress,
-} from '@/lib/tuya-client';
+} from '@/lib/vendors/tuya-client';
 import { extractCodeFromRedirectInput } from '@/lib/vendors/daikin-client';
 import { extractDaikinSummary } from '@/lib/vendors/daikin-display';
 import { normalizeSomfySetupPayload } from '@/lib/vendors/somfy-client';

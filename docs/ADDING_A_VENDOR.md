@@ -27,6 +27,7 @@ Once you register a vendor in the central registries, the following platform fea
 ```ts
 export type VendorId =
   | 'tuya'
+  | 'conso_api'
   | 'kasa'
   | 'home_connect'
   | 'somfy'
@@ -42,6 +43,7 @@ export type VendorId =
 ```ts
 export const VENDOR_IDS: readonly VendorId[] = [
   'tuya',
+  'conso_api',
   'google_home',
   'kasa',
   'home_connect',
@@ -80,7 +82,7 @@ my_vendor: {
 
 ### Step 2 — Build the Vendor Client (`src/lib/vendors/my-vendor-client.ts`)
 
-Create a focused API client under `src/lib/vendors/my-vendor-client.ts`. Reuse the shared zero-dependency parsing utilities in `src/lib/utils.ts`:
+All 9 built-in vendor API clients live under `src/lib/vendors/`. Create a focused API client under `src/lib/vendors/my-vendor-client.ts`. Reuse the shared zero-dependency parsing utilities in `src/lib/utils.ts`:
 
 - `asRecord(value)` — safe `Record<string, unknown> | null` narrowing
 - `toFiniteNumber(value)` — finite number parsing (including numeric strings)
@@ -182,6 +184,7 @@ import { myVendorPlugin } from '@/lib/services/vendors/my-vendor-sync';
 
 export const VENDOR_SERVER_PLUGINS: Record<VendorId, VendorServerPlugin> = {
   tuya: tuyaPlugin,
+  conso_api: consoApiPlugin,
   kasa: kasaPlugin,
   home_connect: homeConnectPlugin,
   somfy: somfyPlugin,
@@ -217,7 +220,10 @@ Before opening a pull request, run the full verification suite:
 ```bash
 npm run typecheck
 npm run lint
+npm run test:coverage
 npm run build
+npm run check:ci
+npm run test:e2e
 ```
 
-All three commands must exit with `0` errors and `0` ESLint warnings.
+All commands must exit with `0` errors and `0` ESLint warnings.

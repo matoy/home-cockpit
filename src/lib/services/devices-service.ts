@@ -10,7 +10,7 @@ import {
   mapDbDevice,
   mapDbVendorLink,
 } from '@/lib/services/shared';
-import { formatMacAddress } from '@/lib/tuya-client';
+import { formatMacAddress } from '@/lib/vendors/tuya-client';
 import { isValidVendorId, normalizeSystems } from '@/lib/vendors/registry';
 import type {
   DeviceCategory,

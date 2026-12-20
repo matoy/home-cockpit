@@ -721,7 +721,12 @@ export function EnergyTab({ data }: EnergyTabProps) {
           </h3>
           <p className="text-xs text-slate-400 mb-4">{t('energy.rankingSubtitle')}</p>
 
-          <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={t('energy.rankingTitle')}
+            className="space-y-3 max-h-64 overflow-y-auto pr-1"
+          >
             {breakdown.map((item, idx) => {
               const color =
                 groupBy === 'room' ? item.color : DEVICE_PALETTE[idx % DEVICE_PALETTE.length];

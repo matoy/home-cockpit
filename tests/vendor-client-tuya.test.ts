@@ -14,7 +14,7 @@ import {
   getTuyaConfig,
   normalizeTuyaRule,
   resolveTuyaHomeIds,
-} from '@/lib/tuya-client';
+} from '@/lib/vendors/tuya-client';
 
 function stubTuyaEnv(region = 'weu', userUid = 'uid-1') {
   vi.stubEnv('TUYA_ACCESS_ID', 'tuya-id');

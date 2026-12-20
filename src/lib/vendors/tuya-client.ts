@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { fetchWithTimeout } from '@/lib/http-utils';
-import { inferDeviceCategory, LIGHTING_TUYA_CATEGORIES } from './device-utils';
+import { inferDeviceCategory, LIGHTING_TUYA_CATEGORIES } from '../device-utils';
 import type {
   AutomationAction,
   AutomationActionCategory,

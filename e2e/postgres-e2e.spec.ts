@@ -62,6 +62,10 @@ test.describe('Real PostgreSQL End-to-End Persistence', () => {
     await expect(page.getByText(/Exported on .* \(Live\)/i)).toBeVisible({
       timeout: 15_000,
     });
+    await page.getByRole('button', { name: 'Merge archive' }).click();
+    await expect(page.getByText(/Import fusionné effectué/i)).toBeVisible({
+      timeout: 15_000,
+    });
 
     // 4. Clean up device and room and verify deletion persists across reload
     await nav.getByRole('button', { name: /Devices/ }).click();

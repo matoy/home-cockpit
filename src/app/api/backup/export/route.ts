@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { translateApiMessage } from '@/lib/api-i18n';
+import { localizedApiError, translateApiMessage } from '@/lib/api-i18n';
+import { isRequestAuthenticated, verifyScheduleSecret } from '@/lib/auth';
 import { exportBackupArchive } from '@/lib/backup-service';
-import { apiErrorResponse, requireApiAuth } from '@/lib/http-utils';
+import { apiErrorResponse } from '@/lib/http-utils';
 import type { BackupMetricsRange } from '@/types';
 
 const VALID_RANGES: ReadonlySet<BackupMetricsRange> = new Set([
@@ -13,8 +14,11 @@ const VALID_RANGES: ReadonlySet<BackupMetricsRange> = new Set([
 ]);
 
 export async function GET(request: Request) {
-  const authError = await requireApiAuth(request);
-  if (authError) return authError;
+  const hasSecret = verifyScheduleSecret(request);
+  const hasSession = hasSecret ? false : await isRequestAuthenticated();
+  if (!hasSecret && !hasSession) {
+    return localizedApiError(request, 'api.unauthenticated', 401);
+  }
 
   try {
     const { searchParams } = new URL(request.url);

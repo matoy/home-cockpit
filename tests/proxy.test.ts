@@ -110,4 +110,30 @@ describe('Next.js proxy authentication & route protection', () => {
     expect(nonce2).toBeTruthy();
     expect(nonce1).not.toBe(nonce2);
   });
+
+  it('allows GET /api/backup/export through Edge proxy only with a Bearer header', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('APP_PASSWORD', 'prod-secret');
+
+    const withoutBearer = await proxy(new NextRequest('https://cockpit.local/api/backup/export'));
+    expect(withoutBearer.status).toBe(401);
+
+    const postWithBearer = await proxy(
+      new NextRequest('https://cockpit.local/api/backup/export', {
+        method: 'POST',
+        headers: { authorization: 'Bearer some-secret' },
+      })
+    );
+    expect(postWithBearer.status).toBe(401);
+
+    const getWithBearer = await proxy(
+      new NextRequest('https://cockpit.local/api/backup/export?metrics=90d', {
+        method: 'GET',
+        headers: { authorization: 'Bearer some-secret' },
+      })
+    );
+    expect(getWithBearer.status).toBe(200);
+    expect(getWithBearer.headers.get('x-middleware-next')).toBe('1');
+    expect(getWithBearer.headers.get('content-security-policy')).toContain("script-src 'self' 'nonce-");
+  });
 });

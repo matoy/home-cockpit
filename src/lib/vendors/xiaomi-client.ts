@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { fetchWithTimeout } from '@/lib/http-utils';
-import { formatMacAddress } from '@/lib/tuya-client';
+import { formatMacAddress } from '@/lib/vendors/tuya-client';
 import { asRecord, toFiniteNumber as toNum, toStr } from '@/lib/utils';
 import type { DeviceCategory, RawDpStatus } from '@/types';
 import { signXiaomiAuthState, verifyXiaomiAuthState } from './crypto-store';

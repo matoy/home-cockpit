@@ -49,6 +49,9 @@ jobs:
       - name: Build Next.js production bundle
         run: npm run build
 
+      - name: Run security secret-hygiene & bundle budget checks
+        run: npm run check:ci
+
       - name: Cache Playwright browsers
         uses: actions/cache@v6
         id: playwright-cache

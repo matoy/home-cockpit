@@ -148,6 +148,7 @@ See [`.env.example`](.env.example) for the complete annotated template.
 | Group | Variable | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **Core** | `DATABASE_URL` | For live persistence | PostgreSQL / Neon connection string (omit for Demo Mode) |
+| **Core** | `DB_DRIVER` | Optional | Force DB driver (`neon` / `neon-http` or `pg` / `postgres` / `node-postgres`; auto-detected from host) |
 | **Core** | `APP_PASSWORD` | Optional if OIDC is used | Password protecting the cockpit login (`hc_session` cookie) |
 | **Core** | `AUTH_SESSION_SECRET` | Recommended with OIDC | Secret used to sign `hc_session` & OIDC transactions (falls back to `APP_PASSWORD` if set) |
 | **IdP / OIDC** | `AUTH_OIDC_ISSUER`, `AUTH_OIDC_CLIENT_ID`, `AUTH_OIDC_CLIENT_SECRET` | For SSO login | OpenID Connect issuer (e.g. `https://accounts.google.com`) and OAuth client credentials (see [`docs/AUTH_IDP.md`](docs/AUTH_IDP.md)) |
@@ -156,19 +157,24 @@ See [`.env.example`](.env.example) for the complete annotated template.
 | **Core** | `NEXT_PUBLIC_APP_URL` | Recommended | Public base URL used for OAuth redirect URI generation |
 | **Core** | `TOKEN_ENCRYPTION_KEY` | Optional (Recommended) | 64-char hex AES-256-GCM key for encrypting tokens in `vendor_connections` |
 | **Tuya** | `TUYA_ACCESS_ID`, `TUYA_ACCESS_SECRET` | For Tuya | Tuya Cloud IoT project credentials |
-| **Tuya** | `TUYA_ENDPOINT`, `TUYA_USER_UID` | For Tuya | Regional datacenter URL (e.g. `https://openapi.tuyaeu.com`) and linked app UID |
+| **Tuya** | `TUYA_REGION`, `TUYA_USER_UID` | For Tuya | Regional code (`eu`, `weu`, `us`, `eus`, `cn`, `in`) and linked app UID |
 | **Google Home** | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google Home | Google Cloud OAuth 2.0 credentials |
 | **Google Home** | `GOOGLE_HOME_MODE` | Optional | `mcp` (default), `sdm`, or `off` |
 | **Google Home** | `GOOGLE_SDM_PROJECT_ID`, `GOOGLE_REDIRECT_URI` | For SDM / custom callback | Device Access UUID (`sdm`) and optional OAuth callback override |
 | **Kasa** | `KASA_EMAIL`, `KASA_PASSWORD`, `KASA_REGION` | For TP-Link Kasa | Kasa Cloud credentials and region (`eu`, `us`, `ap`, `global`) |
 | **Home Connect** | `SIEMENS_HOME_CONNECT_CLIENT_ID`, `SIEMENS_HOME_CONNECT_CLIENT_SECRET` | For Home Connect | Bosch/Siemens Home Connect OAuth credentials |
-| **Home Connect** | `SIEMENS_HOME_CONNECT_ENV`, `SIEMENS_HOME_CONNECT_REDIRECT_URI` | Optional | `live` or `sim` (simulator), plus optional callback URL override |
+| **Home Connect** | `SIEMENS_HOME_CONNECT_ENV`, `SIEMENS_HOME_CONNECT_REDIRECT_URI` | Optional | `prod`, `simulator`, or `cn`, plus optional callback URL override |
 | **Somfy** | `SOMFY_EMAIL`, `SOMFY_PASSWORD`, `SOMFY_REGION` | For Somfy Overkiz | Account credentials and region (`eu`, `na`, `oc`) |
 | **Somfy** | `SOMFY_CLOUD_URL`, `SOMFY_GATEWAY_IP`, `SOMFY_GATEWAY_MAC` | Optional | Overkiz API URL and local gateway fallback metadata |
 | **Daikin** | `DAIKIN_CLIENT_ID`, `DAIKIN_CLIENT_SECRET`, `DAIKIN_REDIRECT_URI` | For Daikin Onecta | Daikin Developer Portal OAuth credentials |
 | **X-Sense** | `XSENSE_EMAIL`, `XSENSE_PASSWORD` | For X-Sense | Dedicated secondary shared-account credentials |
 | **Xiaomi** | `XIAOMI_USERNAME`, `XIAOMI_PASSWORD`, `XIAOMI_REGION` | Optional (`env` auth) | Xiaomi account fallback (`de`, `cn`, `us`, `sg`, `ru`, `i2`); interactive 2FA/QR also supported in UI |
 | **Conso API** | `CONSO_API_PRM`, `CONSO_API_TOKEN`, `CONSO_API_SUBSCRIBED_KVA` | For Linky | Enedis PRM (14 digits) & `conso.boris.sh` token (or configure encrypted in UI) |
+| **Conso API** | `CONSO_API_BASE_URL` | Optional | Override API base URL (default `https://conso.boris.sh/api`) |
+| **Alerting** | `ALERT_WEBHOOK_URL`, `ALERT_WEBHOOK_SECRET` | Optional | Generic JSON POST webhook and optional `X-Home-Cockpit-Secret` header |
+| **Alerting** | `ALERT_TELEGRAM_BOT_TOKEN`, `ALERT_TELEGRAM_CHAT_ID` | Optional | Telegram Bot alert delivery |
+| **Alerting** | `ALERT_DISCORD_WEBHOOK_URL`, `ALERT_NTFY_URL`, `ALERT_NTFY_TOKEN` | Optional | Discord webhook and `ntfy` push alert delivery |
+| **Alerting** | `ALERT_COOLDOWN_MINUTES`, `ALERT_LOW_BATTERY_PCT`, `ALERT_POWER_PEAK_W` | Optional | Anti-spam cooldown (`180` min), low-battery threshold (`15%`), optional power peak alert (W) |
 | **Retention & Cron** | `METRICS_RAW_RETENTION_DAYS`, `METRICS_DAILY_RETENTION_DAYS`, `EVENTS_RETENTION_DAYS`, `COLLECTION_TIME_BUDGET_MS` | Optional | Auto-rollup (90d), metrics prune (730d), `device_events` prune (90d), cron time budget (45s) |
 
 ---
@@ -182,12 +188,18 @@ See [`.env.example`](.env.example) for the complete annotated template.
    - **URL:** `https://<your-domain>/api/schedule/collect`
    - **Method:** `GET` or `POST`
    - **Header:** `Authorization: Bearer <YOUR_SCHEDULE_SECRET>`
+5. *(Optional)* Automate off-site encrypted Gzip backups using the same secret:
+   - **URL:** `https://<your-domain>/api/backup/export?metrics=90d`
+   - **Method:** `GET`
+   - **Header:** `Authorization: Bearer <YOUR_SCHEDULE_SECRET>`
 
 ### Branching & CI/CD Workflow
 
 - Active development happens on the **`dev`** branch (Vercel preview deployments on `dev` are disabled via `vercel.json`).
-- Pushing to `dev` automatically runs the GitHub Actions `quality-and-build` job (`typecheck`, `lint`, `npm run test:coverage` with thresholds, `npm run build`, and Playwright Chromium E2E `npm run test:e2e`).
-- When all checks pass on `dev`, `promote-to-main` automatically syncs `dev` into `main`, which triggers the production deployment on **Vercel**.
+- Pushing to `dev` automatically runs two blocking GitHub Actions jobs:
+  - **`quality-and-build`** — `typecheck`, `lint`, `npm run test:coverage` (enforcing `>= 90%` lines threshold), `npm run build`, `npm run check:ci` (secret hygiene scan & client JS bundle budget), Playwright E2E (`npm run test:e2e`, including WCAG 2.1 AA `axe-core` & Web Vitals checks), and blocking `npm audit` (global `high/critical` + production runtime `moderate+`).
+  - **`postgres-integration`** — boots a real `postgres:16-alpine` service, runs Vitest PostgreSQL integration tests (`tests/postgres-integration.test.ts`), builds the production bundle, and runs Playwright `postgres-live` E2E (`npm run test:e2e:postgres`: room/device CRUD + live backup export, preview, and merge restore).
+- When all checks pass on `dev`, `promote-to-main` automatically merges `dev` into `main` (triggering the production deployment on **Vercel**) and publishes the dynamic coverage JSON badge to the orphan **`badges`** branch.
 
 ---
 
@@ -202,7 +214,10 @@ See [`.env.example`](.env.example) for the complete annotated template.
 | `npm run typecheck` | Run TypeScript compiler check (`tsc --noEmit`) |
 | `npm test` | Run automated Vitest test suite (`vitest run`) |
 | `npm run test:coverage` | Run Vitest with V8 code coverage report & thresholds |
-| `npm run test:e2e` | Run Playwright Chromium end-to-end suite in Demo Mode |
+| `npm run coverage:badge` | Generate Shields.io endpoint JSON from `coverage/coverage-summary.json` |
+| `npm run check:ci` | Run zero-dependency secret-hygiene scan and client JS bundle budget guard |
+| `npm run test:e2e` | Run Playwright Chromium end-to-end suite (Demo Mode + WCAG 2.1 AA + Web Vitals) |
+| `npm run test:e2e:postgres` | Run Playwright E2E persistence suite against a live PostgreSQL database (`E2E_DATABASE_URL`) |
 | `npm run test:watch` | Run Vitest in interactive watch mode |
 | `npm run db:push` | Push Drizzle schema directly to PostgreSQL |
 | `npm run db:generate` | Generate Drizzle SQL migrations |

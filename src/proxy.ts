@@ -199,6 +199,16 @@ export async function proxy(request: NextRequest) {
     return nextWithCsp(request, nonce, csp);
   }
 
+  // Permet l'export automatisé de backup par cron via `Authorization: Bearer <SCHEDULE_SECRET>`
+  // (le secret est ensuite vérifié en temps constant par la route API).
+  if (
+    pathname === '/api/backup/export' &&
+    request.method === 'GET' &&
+    Boolean(request.headers.get('authorization')?.startsWith('Bearer '))
+  ) {
+    return nextWithCsp(request, nonce, csp);
+  }
+
   const appPassword = process.env.APP_PASSWORD?.trim() ?? '';
   const oidcConfigured = isOidcConfiguredEdge();
   const anyAuthConfigured = Boolean(appPassword) || oidcConfigured;

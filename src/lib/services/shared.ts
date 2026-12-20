@@ -15,7 +15,7 @@ import { isAppPasswordConfigured } from '@/lib/auth';
 import { getOidcConfig } from '@/lib/auth-oidc';
 import { getDemoState } from '@/lib/demo-store';
 import { sql } from 'drizzle-orm';
-import { extractMetricsFromStatus, getTuyaConfig, normalizeTuyaRule } from '@/lib/tuya-client';
+import { extractMetricsFromStatus, getTuyaConfig, normalizeTuyaRule } from '@/lib/vendors/tuya-client';
 import { getDaikinConfig } from '@/lib/vendors/daikin-client';
 import { getConsoApiEnvConfig, maskPrm } from '@/lib/vendors/conso-api-client';
 import { getGoogleHomeConfig } from '@/lib/vendors/google-home-client';

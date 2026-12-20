@@ -675,8 +675,11 @@ export function RoomsTab({
           </div>
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1">{t('rooms.nameLabel')}</label>
+            <label htmlFor="room-name-input" className="block text-xs text-slate-400 mb-1">
+              {t('rooms.nameLabel')}
+            </label>
             <input
+              id="room-name-input"
               type="text"
               required
               placeholder={t('rooms.namePlaceholder')}
@@ -693,6 +696,8 @@ export function RoomsTab({
                 <button
                   key={c}
                   type="button"
+                  aria-label={`${t('rooms.colorLabel')} ${c}`}
+                  aria-pressed={roomColor === c}
                   onClick={() => setRoomColor(c)}
                   className={`h-6 w-6 rounded-full border-2 transition ${roomColor === c ? 'border-white scale-110' : 'border-transparent'
                     }`}
@@ -717,8 +722,11 @@ export function RoomsTab({
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
-              <label className="block text-slate-400 mb-1">{t('rooms.tempMinLabel')}</label>
+              <label htmlFor="room-temp-min" className="block text-slate-400 mb-1">
+                {t('rooms.tempMinLabel')}
+              </label>
               <input
+                id="room-temp-min"
                 type="number"
                 step="0.5"
                 value={tempMin}
@@ -727,8 +735,11 @@ export function RoomsTab({
               />
             </div>
             <div>
-              <label className="block text-slate-400 mb-1">{t('rooms.tempMaxLabel')}</label>
+              <label htmlFor="room-temp-max" className="block text-slate-400 mb-1">
+                {t('rooms.tempMaxLabel')}
+              </label>
               <input
+                id="room-temp-max"
                 type="number"
                 step="0.5"
                 value={tempMax}
@@ -737,8 +748,11 @@ export function RoomsTab({
               />
             </div>
             <div>
-              <label className="block text-slate-400 mb-1">{t('rooms.humMinLabel')}</label>
+              <label htmlFor="room-hum-min" className="block text-slate-400 mb-1">
+                {t('rooms.humMinLabel')}
+              </label>
               <input
+                id="room-hum-min"
                 type="number"
                 min={0}
                 max={100}
@@ -748,8 +762,11 @@ export function RoomsTab({
               />
             </div>
             <div>
-              <label className="block text-slate-400 mb-1">{t('rooms.humMaxLabel')}</label>
+              <label htmlFor="room-hum-max" className="block text-slate-400 mb-1">
+                {t('rooms.humMaxLabel')}
+              </label>
               <input
+                id="room-hum-max"
                 type="number"
                 min={0}
                 max={100}

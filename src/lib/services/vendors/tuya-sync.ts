@@ -49,7 +49,7 @@ import {
   formatMacAddress,
   getTuyaConfig,
   type TuyaRawDevice,
-} from '@/lib/tuya-client';
+} from '@/lib/vendors/tuya-client';
 import { isValidVendorId, normalizeSystems } from '@/lib/vendors/registry';
 import type {
   AutomationRuleType,

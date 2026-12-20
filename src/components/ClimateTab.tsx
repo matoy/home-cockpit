@@ -333,6 +333,7 @@ export function ClimateTab({ data }: ClimateTabProps) {
           </div>
 
           <select
+            aria-label={t('climate.correlationTitle')}
             value={correlationRoomId}
             onChange={(e) => setCorrelationRoomId(e.target.value)}
             className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"

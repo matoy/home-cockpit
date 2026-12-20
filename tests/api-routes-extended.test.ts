@@ -87,6 +87,24 @@ describe('extended API routes: logout, backup export, cron collect, rooms sync, 
     expect(parsed.format).toBe('home-cockpit-backup');
     expect(parsed.integrity?.algorithm).toBe('sha256');
     expect(parsed.integrity?.dataSha256).toMatch(/^[0-9a-f]{64}$/);
+
+    // Also supports scheduled off-site export via Bearer SCHEDULE_SECRET without session cookie
+    mockCookiesMap.clear();
+    const badBearer = await backupExportGet(
+      new Request('https://cockpit.local/api/backup/export?metrics=none', {
+        headers: { authorization: 'Bearer invalid-secret' },
+      })
+    );
+    expect(badBearer.status).toBe(401);
+
+    const cronExport = await backupExportGet(
+      new Request('https://cockpit.local/api/backup/export?metrics=none', {
+        headers: { authorization: 'Bearer cron-secret-value' },
+      })
+    );
+    expect(cronExport.status).toBe(200);
+    expect(cronExport.headers.get('content-type')).toBe('application/gzip');
+    expect(cronExport.headers.get('cache-control')).toBe('no-store');
   });
 
   it('enforces Bearer SCHEDULE_SECRET or session auth on /api/schedule/collect', async () => {
