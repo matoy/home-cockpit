@@ -159,6 +159,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           node scripts/update-coverage-badge.mjs coverage/coverage-summary.json /tmp/coverage.json
+          printf '{\n  "git": {\n    "deploymentEnabled": false\n  }\n}\n' > /tmp/badges-vercel.json
           rm -rf /tmp/badges-branch
           mkdir -p /tmp/badges-branch
           cd /tmp/badges-branch
@@ -167,13 +168,15 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if git fetch origin badges --depth=1 2>/dev/null; then
-            if git show FETCH_HEAD:coverage.json 2>/dev/null | cmp -s - /tmp/coverage.json; then
+            if git show FETCH_HEAD:coverage.json 2>/dev/null | cmp -s - /tmp/coverage.json \
+              && git show FETCH_HEAD:vercel.json 2>/dev/null | cmp -s - /tmp/badges-vercel.json; then
               echo "Coverage badge unchanged; skipping push."
               exit 0
             fi
           fi
           git checkout --orphan badges
           cp /tmp/coverage.json coverage.json
-          git add coverage.json
+          cp /tmp/badges-vercel.json vercel.json
+          git add coverage.json vercel.json
           git commit -m "chore(ci): update coverage badge"
           git push --force origin badges
