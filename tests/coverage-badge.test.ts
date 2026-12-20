@@ -28,10 +28,10 @@ describe('update-coverage-badge', () => {
     );
   });
 
-  it('replaces the badge between markers idempotently', () => {
+  it('replaces an existing pure Markdown badge idempotently', () => {
     const input = [
       '# Title',
-      '<!-- coverage-badge:start -->old<!-- coverage-badge:end -->',
+      '[![Test Coverage](https://img.shields.io/badge/Coverage-12.3%25-EF4444?logo=vitest&logoColor=white)](vitest.config.mts)',
       'Body',
     ].join('\n');
 
@@ -41,19 +41,32 @@ describe('update-coverage-badge', () => {
     expect(once).toBe(
       [
         '# Title',
-        '<!-- coverage-badge:start -->[![Test Coverage](https://img.shields.io/badge/Coverage-51.9%25-EAB308?logo=vitest&logoColor=white)](vitest.config.mts)<!-- coverage-badge:end -->',
+        '[![Test Coverage](https://img.shields.io/badge/Coverage-51.9%25-EAB308?logo=vitest&logoColor=white)](vitest.config.mts)',
         'Body',
       ].join('\n')
     );
     expect(twice).toBe(once);
   });
 
-  it('throws when markers are missing or inverted', () => {
-    expect(() => replaceCoverageBadge('# No markers', 50)).toThrow(
-      /Missing <!-- coverage-badge:start -->/
+  it('strips legacy HTML comment wrappers when updating the badge', () => {
+    const input = [
+      '# Title',
+      '<!-- coverage-badge:start -->[![Test Coverage](https://img.shields.io/badge/Coverage-51.8%25-EAB308?logo=vitest&logoColor=white)](vitest.config.mts)<!-- coverage-badge:end -->',
+      'Body',
+    ].join('\n');
+
+    expect(replaceCoverageBadge(input, 62.4)).toBe(
+      [
+        '# Title',
+        '[![Test Coverage](https://img.shields.io/badge/Coverage-62.4%25-84CC16?logo=vitest&logoColor=white)](vitest.config.mts)',
+        'Body',
+      ].join('\n')
     );
-    expect(() =>
-      replaceCoverageBadge('<!-- coverage-badge:end --><!-- coverage-badge:start -->', 50)
-    ).toThrow(/Missing <!-- coverage-badge:start -->/);
+  });
+
+  it('throws when no Test Coverage badge is found', () => {
+    expect(() => replaceCoverageBadge('# No badge here', 50)).toThrow(
+      /Missing Test Coverage badge in README\.md/
+    );
   });
 });

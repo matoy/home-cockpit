@@ -2,8 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const BADGE_START = '<!-- coverage-badge:start -->';
-const BADGE_END = '<!-- coverage-badge:end -->';
+const COVERAGE_BADGE_PATTERN =
+  /(?:<!-- coverage-badge:start -->)?\[!\[Test Coverage\]\(https:\/\/img\.shields\.io\/badge\/Coverage-[^)]+\)\]\(vitest\.config\.mts\)(?:<!-- coverage-badge:end -->)?/;
 
 export function pickCoverageColor(pct) {
   if (pct >= 80) return '22C55E';
@@ -20,17 +20,10 @@ export function formatCoverageBadge(pct) {
 }
 
 export function replaceCoverageBadge(readmeContent, pct) {
-  const startIdx = readmeContent.indexOf(BADGE_START);
-  const endIdx = readmeContent.indexOf(BADGE_END);
-  if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) {
-    throw new Error(`Missing ${BADGE_START} ... ${BADGE_END} markers in README.md`);
+  if (!COVERAGE_BADGE_PATTERN.test(readmeContent)) {
+    throw new Error('Missing Test Coverage badge in README.md');
   }
-  const badge = formatCoverageBadge(pct);
-  return (
-    readmeContent.slice(0, startIdx) +
-    `${BADGE_START}${badge}${BADGE_END}` +
-    readmeContent.slice(endIdx + BADGE_END.length)
-  );
+  return readmeContent.replace(COVERAGE_BADGE_PATTERN, formatCoverageBadge(pct));
 }
 
 function main() {
