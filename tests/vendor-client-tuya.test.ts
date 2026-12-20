@@ -1,0 +1,569 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  autoDetectDpConfig,
+  extractMetricsFromStatus,
+  fetchBatchFactoryInfos,
+  fetchBatchStatuses,
+  fetchDeviceSpecification,
+  fetchTuyaAutomations,
+  fetchTuyaDeviceLogs,
+  fetchTuyaDeviceReportLogs,
+  fetchTuyaDevices,
+  fetchTuyaRoomMapping,
+  formatMacAddress,
+  getTuyaConfig,
+  normalizeTuyaRule,
+  resolveTuyaHomeIds,
+} from '@/lib/tuya-client';
+
+function stubTuyaEnv(region = 'weu', userUid = 'uid-1') {
+  vi.stubEnv('TUYA_ACCESS_ID', 'tuya-id');
+  vi.stubEnv('TUYA_ACCESS_SECRET', 'tuya-secret');
+  vi.stubEnv('TUYA_REGION', region);
+  vi.stubEnv('TUYA_USER_UID', userUid);
+}
+
+function makeTuyaFetchRouter(
+  handler: (url: URL, init?: RequestInit) => Response | Promise<Response>
+) {
+  return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/v1.0/token') {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          result: { access_token: 'tok-tuya', expire_time: 7200 },
+        }),
+        { status: 200 }
+      );
+    }
+    return handler(url, init);
+  });
+}
+
+describe('tuya-client', () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('reads config, handles missing credentials, and clears cache on code 1010', async () => {
+    vi.stubEnv('TUYA_ACCESS_ID', '');
+    vi.stubEnv('TUYA_ACCESS_SECRET', '');
+    expect(getTuyaConfig().configured).toBe(false);
+    await expect(fetchTuyaDevices()).rejects.toThrow(/manquants/);
+
+    stubTuyaEnv('unknown-region', '');
+    expect(getTuyaConfig().baseUrl).toBe('https://openapi.tuyaeu.com');
+
+    // Trigger token error
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ success: false, code: 1004, msg: 'sign invalid' }), {
+          status: 200,
+        })
+      )
+    );
+    await expect(fetchTuyaDevices()).rejects.toThrow(/sign invalid/);
+
+    // Trigger valid token then code 1010 token expired
+    vi.stubGlobal(
+      'fetch',
+      makeTuyaFetchRouter(() =>
+        new Response(JSON.stringify({ success: false, code: 1010, msg: 'token expired' }), {
+          status: 200,
+        })
+      )
+    );
+    await expect(fetchTuyaDevices()).rejects.toThrow(/1010/);
+  });
+
+  it('fetches devices via userUid and falls back to paginated associated-users', async () => {
+    stubTuyaEnv('eu', 'uid-123');
+    vi.stubGlobal(
+      'fetch',
+      makeTuyaFetchRouter((url) => {
+        if (url.pathname === '/v1.0/users/uid-123/devices') {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              result: [{ id: 'd1', name: 'Prise 1', category: 'cz', owner_id: 42 }],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ success: false }), { status: 404 });
+      })
+    );
+    const byUid = await fetchTuyaDevices();
+    expect(byUid).toHaveLength(1);
+    expect(byUid[0].id).toBe('d1');
+
+    // Fallback when userUid request fails
+    let pageCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      makeTuyaFetchRouter((url) => {
+        if (url.pathname === '/v1.0/users/uid-123/devices') {
+          return new Response(JSON.stringify({ success: false, code: 2001, msg: 'no perm' }), {
+            status: 200,
+          });
+        }
+        if (url.pathname === '/v1.0/iot-01/associated-users/devices') {
+          pageCalls++;
+          if (pageCalls === 1) {
+            return new Response(
+              JSON.stringify({
+                success: true,
+                result: {
+                  devices: [{ id: 'd2', name: 'Capteur', category: 'wsdcg' }],
+                  has_more: true,
+                  last_row_key: 'rk2',
+                },
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              success: true,
+              result: {
+                devices: [{ id: 'd3', name: 'Contact', category: 'mcs' }],
+                has_more: false,
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ success: false }), { status: 404 });
+      })
+    );
+    const paged = await fetchTuyaDevices();
+    expect(paged.map((d) => d.id)).toEqual(['d2', 'd3']);
+  });
+
+  it('resolves home IDs and maps rooms via v2 space and v1 fallback', async () => {
+    stubTuyaEnv('eu', 'uid-1');
+    vi.stubGlobal(
+      'fetch',
+      makeTuyaFetchRouter((url) => {
+        if (url.pathname === '/v1.0/users/uid-1/homes') {
+          return new Response(
+            JSON.stringify({ success: true, result: [{ home_id: 100 }, { id: 200 }] }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v2.0/cloud/space/child' && url.searchParams.get('space_id') === '100') {
+          return new Response(
+            JSON.stringify({ success: true, result: [301, { space_id: 302 }] }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v2.0/cloud/space/301') {
+          return new Response(JSON.stringify({ success: true, result: { name: 'Salon' } }), {
+            status: 200,
+          });
+        }
+        if (url.pathname === '/v2.0/cloud/space/302') {
+          return new Response(JSON.stringify({ success: true, result: { name: 'Cuisine' } }), {
+            status: 200,
+          });
+        }
+        if (url.pathname === '/v2.0/cloud/thing/space/device') {
+          const sid = url.searchParams.get('space_ids');
+          return new Response(
+            JSON.stringify({
+              success: true,
+              result: { data: [{ id: sid === '301' ? 'd1' : 'd2' }] },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v2.0/cloud/space/child' && url.searchParams.get('space_id') === '200') {
+          return new Response(JSON.stringify({ success: true, result: [] }), { status: 200 });
+        }
+        if (url.pathname === '/v1.0/homes/200/rooms') {
+          return new Response(
+            JSON.stringify({ success: true, result: { rooms: [{ room_id: 9, name: 'Garage' }] } }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v1.0/homes/200/rooms/9/devices') {
+          return new Response(JSON.stringify({ success: true, result: [{ id: 'd3' }] }), {
+            status: 200,
+          });
+        }
+        return new Response(JSON.stringify({ success: false, msg: 'unexpected' }), { status: 404 });
+      })
+    );
+
+    const homes = await resolveTuyaHomeIds([{ id: 'd1', name: 'A', category: 'cz', owner_id: 100 }]);
+    expect(homes.homeIds).toEqual(expect.arrayContaining(['100', '200']));
+
+    const mapped = await fetchTuyaRoomMapping([
+      { id: 'd1', name: 'A', category: 'cz', uid: 'uid-1' },
+    ]);
+    expect(mapped.roomNames).toEqual(expect.arrayContaining(['Salon', 'Cuisine', 'Garage']));
+    expect(mapped.deviceRoomMap.get('d1')).toBe('Salon');
+    expect(mapped.deviceRoomMap.get('d2')).toBe('Cuisine');
+    expect(mapped.deviceRoomMap.get('d3')).toBe('Garage');
+
+    // Warning when no homes/rooms and error occurred
+    vi.stubEnv('TUYA_USER_UID', '');
+    vi.stubGlobal(
+      'fetch',
+      makeTuyaFetchRouter(() =>
+        new Response(JSON.stringify({ success: false, code: 1106, msg: 'perm denied' }), {
+          status: 200,
+        })
+      )
+    );
+    const failed = await fetchTuyaRoomMapping([]);
+    expect(failed.warning).toMatch(/perm denied/);
+  });
+
+  it('normalizes automation rules across condition/action categories and fetches v2/v1 automations', async () => {
+    const nowIso = '2026-12-20T10:00:00.000Z';
+    expect(normalizeTuyaRule({}, 'h1', 'automation', nowIso)).toBeNull();
+
+    const rule = normalizeTuyaRule(
+      {
+        rule_id: 'r1',
+        name: 'Chauffage Matin',
+        status: 'disable',
+        decision_expr: 'and',
+        effective_time: { start_time: '07:00', end_time: '22:00', loops: '1111100' },
+        conditions: [
+          { entity_type: 4, expr: [{ time: '07:30' }] },
+          { entity_type: 3, expr: [{ weather_code: 'temp', comparator: '<', weather_value: 10 }] },
+          { entity_type: 5, expr: [{ code: 'enter', value: true }] },
+          { entity_type: 1, dev_id: 'd1', expr: [{ status_code: 'temp', comparator: '<', status_value: 19 }] },
+          { entity_name: 'Autre cond' },
+        ],
+        actions: [
+          { action_executor: 'delay', executor_property: { minutes: 2, seconds: 30 } },
+          { action_executor: 'delay', executor_property: { time: '00:05' } },
+          { action_executor: 'delay', executor_property: {} },
+          { action_executor: 'appPushTrigger' },
+          { action_executor: 'ruleEnable', entity_name: 'Nuit' },
+          { action_executor: 'ruleDisable', entity_name: 'Jour' },
+          { action_executor: 'sceneTrigger', entity_name: 'Confort' },
+          {
+            action_executor: 'dpIssue',
+            dev_id: 'd1',
+            executor_property: { function_code: 'switch', function_value: true, extra: false },
+          },
+          { action_executor: 'custom', executor_property: { mode: 'eco' } },
+          { action_executor: 'empty' },
+        ],
+      },
+      'h1',
+      'automation',
+      nowIso
+    );
+    expect(rule).not.toBeNull();
+    expect(rule?.enabled).toBe(false);
+    expect(rule?.matchType).toBe('all');
+    expect(rule?.conditions.map((c) => c.category)).toEqual([
+      'timer',
+      'weather',
+      'geofence',
+      'device',
+      'other',
+    ]);
+    expect(rule?.actions[0].summary).toContain('2 min 30 s');
+    expect(rule?.actions[3].category).toBe('notification');
+    expect(rule?.actions[4].summary).toContain('Activer scénario');
+    expect(rule?.actions[7].summary).toContain('switch: ON');
+
+    const scene = normalizeTuyaRule(
+      { scene_id: 's1', name: 'Départ', match_type: 2, status: 1 },
+      'h1',
+      'scene',
+      nowIso
+    );
+    expect(scene?.ruleType).toBe('scene');
+    expect(scene?.matchType).toBe('manual');
+    expect(scene?.enabled).toBe(true);
+
+    // Fetch v2 + v1 fallback
+    stubTuyaEnv('eu', 'uid-1');
+    vi.stubGlobal(
+      'fetch',
+      makeTuyaFetchRouter((url) => {
+        if (url.pathname === '/v1.0/users/uid-1/homes') {
+          return new Response(
+            JSON.stringify({ success: true, result: [{ home_id: 'h1' }, { home_id: 'h2' }] }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v2.0/cloud/scene/rule' && url.searchParams.get('space_id') === 'h1') {
+          const type = url.searchParams.get('type');
+          if (type === 'automation') {
+            return new Response(
+              JSON.stringify({
+                success: true,
+                result: { list: [{ rule_id: 'auto-1', name: 'Auto 1' }] },
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response(JSON.stringify({ success: true, result: [] }), { status: 200 });
+        }
+        if (url.pathname === '/v2.0/cloud/scene/rule/auto-1') {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              result: { conditions: [{ entity_type: 4, expr: [{ time: '08:00' }] }], actions: [] },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v2.0/cloud/scene/rule' && url.searchParams.get('space_id') === 'h2') {
+          return new Response(JSON.stringify({ success: false, msg: 'no v2' }), { status: 200 });
+        }
+        if (url.pathname === '/v1.0/homes/h2/automations') {
+          return new Response(
+            JSON.stringify({ success: true, result: [{ automation_id: 'v1-a', name: 'V1 Auto' }] }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v1.0/homes/h2/automations/v1-a') {
+          return new Response(JSON.stringify({ success: true, result: { actions: [] } }), {
+            status: 200,
+          });
+        }
+        if (url.pathname === '/v1.0/homes/h2/scenes') {
+          return new Response(
+            JSON.stringify({ success: true, result: [{ id: 'v1-s', name: 'V1 Scene' }] }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ success: false }), { status: 404 });
+      })
+    );
+
+    const autos = await fetchTuyaAutomations([{ id: 'd1', name: 'A', category: 'cz' }]);
+    expect(autos.automations.map((a) => a.id)).toEqual(['auto-1', 'v1-a', 'v1-s']);
+
+    // Warning when nothing imported and error occurred
+    vi.stubGlobal(
+      'fetch',
+      makeTuyaFetchRouter(() =>
+        new Response(JSON.stringify({ success: false, code: 28841101, msg: 'no quota' }), {
+          status: 200,
+        })
+      )
+    );
+    const failedAutos = await fetchTuyaAutomations([{ id: 'd1', name: 'A', category: 'cz' }]);
+    expect(failedAutos.warning).toMatch(/no quota/);
+  });
+
+  it('fetches device specification, batch statuses, factory infos, report logs, and device logs', async () => {
+    stubTuyaEnv('eu', 'uid-1');
+    let reportPage = 0;
+    vi.stubGlobal(
+      'fetch',
+      makeTuyaFetchRouter((url) => {
+        if (url.pathname === '/v1.0/iot-03/devices/d1/specification') {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              result: {
+                status: [
+                  { code: 'cur_power', type: 'Integer', values: '{"scale":1,"unit":"W"}' },
+                  { code: 'bad', type: 'String', values: '{oops' },
+                ],
+                functions: [{ code: 'switch', type: 'Boolean' }],
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v1.0/iot-03/devices/status') {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              result: [{ id: 'd1', status: [{ code: 'cur_power', value: 500 }] }],
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v1.0/devices/factory-infos') {
+          return new Response(
+            JSON.stringify({ success: true, result: [{ id: 'd1', mac: 'aabbccddeeff' }] }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v1.0/iot-03/devices/d1/report-logs') {
+          reportPage++;
+          if (reportPage === 1) {
+            return new Response(
+              JSON.stringify({
+                success: true,
+                result: {
+                  has_more: true,
+                  last_row_key: 'p2',
+                  logs: Array.from({ length: 10 }, (_, idx) => ({
+                    code: 'doorcontact_state',
+                    value: idx % 2 === 0,
+                    event_time: 1_700_000_000 + idx,
+                  })),
+                },
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              success: true,
+              result: {
+                has_more: false,
+                logs: [{ code: 'doorcontact_state', value: false, event_time: 1_700_000_020_000 }],
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v1.0/devices/d1/logs') {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              result: {
+                logs: [
+                  { code: 'switch', value: 'true', event_time: 1_700_000_005, event_id: 7 },
+                ],
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ success: false, msg: 'fail' }), { status: 404 });
+      })
+    );
+
+    const spec = await fetchDeviceSpecification('d1');
+    expect(spec.cur_power).toEqual({ code: 'cur_power', type: 'Integer', scale: 1, unit: 'W' });
+
+    const statuses = await fetchBatchStatuses(['d1']);
+    expect(statuses.get('d1')).toEqual([{ code: 'cur_power', value: 500 }]);
+    expect((await fetchBatchStatuses([])).size).toBe(0);
+
+    const factory = await fetchBatchFactoryInfos(['d1']);
+    expect(factory.get('d1')).toEqual({ mac: 'AA:BB:CC:DD:EE:FF' });
+    expect((await fetchBatchFactoryInfos([])).size).toBe(0);
+
+    const reportLogs = await fetchTuyaDeviceReportLogs({
+      deviceId: 'd1',
+      codes: ['doorcontact_state'],
+      startTimeMs: 1000,
+      endTimeMs: 2000,
+      size: 10,
+      maxPages: 3,
+    });
+    expect(reportLogs).toHaveLength(11);
+    expect(reportLogs[0].eventTimeMs).toBe(1_700_000_000_000);
+
+    const deviceLogs = await fetchTuyaDeviceLogs({
+      deviceId: 'd1',
+      startTimeMs: 1000,
+      endTimeMs: 2000,
+    });
+    expect(deviceLogs).toEqual([
+      { code: 'switch', value: 'true', eventTimeMs: 1_700_000_005_000, eventId: 7 },
+    ]);
+
+    // Invalid time bounds & unconfigured short-circuits
+    expect(
+      await fetchTuyaDeviceReportLogs({
+        deviceId: 'd1',
+        codes: [],
+        startTimeMs: 1000,
+        endTimeMs: 2000,
+      })
+    ).toEqual([]);
+    expect(
+      await fetchTuyaDeviceLogs({ deviceId: 'd1', startTimeMs: 2000, endTimeMs: 1000 })
+    ).toEqual([]);
+
+    // Error resilience
+    vi.stubGlobal('fetch', makeTuyaFetchRouter(() => new Response('boom', { status: 500 })));
+    expect(await fetchDeviceSpecification('d1')).toEqual({});
+    expect((await fetchBatchFactoryInfos(['d1'])).size).toBe(0);
+    expect(
+      await fetchTuyaDeviceLogs({ deviceId: 'd1', startTimeMs: 1000, endTimeMs: 2000 })
+    ).toEqual([]);
+    expect(
+      await fetchTuyaDeviceReportLogs({
+        deviceId: 'd1',
+        codes: ['a'],
+        startTimeMs: 1000,
+        endTimeMs: 2000,
+      })
+    ).toEqual([]);
+  });
+
+  it('auto-detects specs/heuristics and extracts battery/contact string variants', () => {
+    expect(formatMacAddress('short-mac')).toBe('SHORT-MAC');
+
+    const { dpConfig, category } = autoDetectDpConfig(
+      [
+        { code: 'cur_voltage', value: 2300 },
+        { code: 'temp_value', value: 4000 }, // ignored for lighting category
+        { code: 'battery_state', value: 'middle' },
+        { code: 'switch_1', value: 'open' },
+      ],
+      {},
+      'dj'
+    );
+    expect(dpConfig.voltage?.scale).toBe(0.1);
+    expect(dpConfig.temp).toBeUndefined();
+    expect(category).toBeDefined();
+
+    const mcs = autoDetectDpConfig(
+      [
+        { code: 'battery_state', value: 'low' },
+        { code: 'switch', value: 'closed' },
+      ],
+      {},
+      'mcs'
+    );
+    expect(mcs.dpConfig.contact?.code).toBe('switch');
+
+    expect(
+      extractMetricsFromStatus(
+        [
+          { code: 'battery_state', value: 'high' },
+          { code: 'doorcontact_state', value: 'alarm' },
+        ],
+        { battery: { code: 'battery_state', scale: 1 }, contact: { code: 'doorcontact_state', scale: 1 } }
+      )
+    ).toMatchObject({ batteryPct: 100, contactOpen: true });
+
+    expect(
+      extractMetricsFromStatus(
+        [
+          { code: 'battery_state', value: 'medium' },
+          { code: 'doorcontact_state', value: 1 },
+        ],
+        { battery: { code: 'battery_state', scale: 1 }, contact: { code: 'doorcontact_state', scale: -1 } }
+      )
+    ).toMatchObject({ batteryPct: 60, contactOpen: false });
+
+    expect(
+      extractMetricsFromStatus(
+        [
+          { code: 'battery_state', value: 'low' },
+          { code: 'doorcontact_state', value: 'closed' },
+        ],
+        { battery: { code: 'battery_state', scale: 1 }, contact: { code: 'doorcontact_state', scale: 1 } }
+      )
+    ).toMatchObject({ batteryPct: 15, contactOpen: false });
+  });
+});

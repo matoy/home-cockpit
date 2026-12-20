@@ -1,0 +1,376 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import {
+  automations,
+  deviceEvents,
+  devices,
+  metricReadings,
+  vendorConnections,
+} from '@/db/schema';
+import { createPgliteTestContext, type PgliteTestContext } from './helpers/pglite-db';
+
+vi.mock('@/lib/tuya-client', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/tuya-client')>('@/lib/tuya-client');
+  return {
+    ...actual,
+    getTuyaConfig: vi.fn(),
+    fetchTuyaDevices: vi.fn(),
+    fetchBatchStatuses: vi.fn(),
+    fetchTuyaRoomMapping: vi.fn(),
+    fetchBatchFactoryInfos: vi.fn(),
+    fetchDeviceSpecification: vi.fn(),
+    fetchTuyaAutomations: vi.fn(),
+    fetchTuyaDeviceReportLogs: vi.fn(),
+    fetchTuyaDeviceLogs: vi.fn(),
+  };
+});
+
+vi.mock('@/lib/vendors/somfy-client', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/vendors/somfy-client')>(
+    '@/lib/vendors/somfy-client'
+  );
+  return {
+    ...actual,
+    getSomfyConfig: vi.fn(),
+    fetchSomfyInventoryWithSession: vi.fn(),
+    fetchSomfyHistoryExecutions: vi.fn(),
+  };
+});
+
+vi.mock('@/lib/vendors/kasa-client', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/vendors/kasa-client')>(
+    '@/lib/vendors/kasa-client'
+  );
+  return {
+    ...actual,
+    getKasaConfig: vi.fn(),
+    fetchKasaInventory: vi.fn(),
+  };
+});
+
+import * as tuyaClient from '@/lib/tuya-client';
+import * as somfyClient from '@/lib/vendors/somfy-client';
+import * as kasaClient from '@/lib/vendors/kasa-client';
+import {
+  collectTuyaReadingsInDb,
+  syncRoomsFromTuya,
+  syncTuyaAutomations,
+  syncTuyaDevices,
+} from '@/lib/services/vendors/tuya-sync';
+import {
+  collectSomfyReadingsInDb,
+  syncRoomsFromSomfy,
+  syncSomfyDevices,
+} from '@/lib/services/vendors/somfy-sync';
+import {
+  collectKasaReadingsInDb,
+  syncKasaDevices,
+  syncRoomsFromKasa,
+} from '@/lib/services/vendors/kasa-sync';
+
+describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
+  let ctx: PgliteTestContext;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.mocked(tuyaClient.getTuyaConfig).mockReturnValue({
+      configured: false,
+      accessId: '',
+      accessSecret: '',
+      region: 'eu',
+      userUid: '',
+      baseUrl: 'https://openapi.tuyaeu.com',
+    });
+    ctx = await createPgliteTestContext();
+  });
+
+  afterEach(async () => {
+    if (ctx) await ctx.close();
+  });
+
+  it('syncs Tuya devices, rooms, automations, readings, and intermediate report/device logs', async () => {
+    vi.mocked(tuyaClient.getTuyaConfig).mockReturnValue({
+      configured: false,
+      accessId: '',
+      accessSecret: '',
+      region: 'eu',
+      userUid: '',
+      baseUrl: 'https://openapi.tuyaeu.com',
+    });
+    await expect(syncTuyaDevices()).rejects.toThrow(/manquants/);
+    await expect(syncTuyaAutomations()).rejects.toThrow(/manquants/);
+    await expect(syncRoomsFromTuya()).rejects.toThrow(/manquants/);
+
+    vi.mocked(tuyaClient.getTuyaConfig).mockReturnValue({
+      configured: true,
+      accessId: 'id',
+      accessSecret: 'sec',
+      region: 'eu',
+      userUid: 'u1',
+      baseUrl: 'https://openapi.tuyaeu.com',
+    });
+    vi.mocked(tuyaClient.fetchTuyaDevices).mockResolvedValue([
+      { id: 'tuya_plug', name: 'Prise Salon', category: 'cz', online: true, ip: '192.168.1.10' },
+      { id: 'tuya_door', name: 'Porte Entrée', category: 'mcs', online: true },
+      { id: 'tuya_cover', name: 'Volet Salon', category: 'cl', online: true },
+      { id: 'tuya_smoke', name: 'Fumée Couloir', category: 'ywbj', online: true },
+    ]);
+    vi.mocked(tuyaClient.fetchBatchStatuses).mockResolvedValue(
+      new Map([
+        ['tuya_plug', [{ code: 'cur_power', value: 1200 }, { code: 'cur_voltage', value: 2300 }]],
+        ['tuya_door', [{ code: 'doorcontact_state', value: false }, { code: 'battery_percentage', value: 80 }]],
+        ['tuya_cover', [{ code: 'percent_state', value: 20 }]],
+        ['tuya_smoke', [{ code: 'smoke_sensor_status', value: 'normal' }]],
+      ])
+    );
+    vi.mocked(tuyaClient.fetchTuyaRoomMapping).mockResolvedValue({
+      roomNames: ['Salon', 'Entrée'],
+      deviceRoomMap: new Map([
+        ['tuya_plug', 'Salon'],
+        ['tuya_door', 'Entrée'],
+      ]),
+    });
+    vi.mocked(tuyaClient.fetchBatchFactoryInfos).mockResolvedValue(
+      new Map([['tuya_plug', { mac: 'AA:BB:CC:DD:EE:01' }]])
+    );
+    vi.mocked(tuyaClient.fetchDeviceSpecification).mockResolvedValue({});
+    vi.mocked(tuyaClient.fetchTuyaAutomations).mockResolvedValue({
+      automations: [
+        {
+          id: 'auto-1',
+          homeId: 'h1',
+          name: 'Nuit',
+          ruleType: 'automation',
+          enabled: true,
+          matchType: 'all',
+          effectiveTime: null,
+          conditions: [],
+          actions: [],
+          rawPayload: {},
+          syncedAt: new Date().toISOString(),
+        },
+      ],
+    });
+
+    const firstSync = await syncTuyaDevices();
+    expect(firstSync.mode).toBe('live');
+    expect(firstSync.newCount).toBe(4);
+    expect((await ctx.db.select().from(automations)).length).toBe(1);
+
+    // Second sync exercises update path + existing device backfill
+    const secondSync = await syncTuyaDevices();
+    expect(secondSync.newCount).toBe(0);
+
+    // Collect readings with intermediate cloud logs (contact, cover, tamper, security, low battery)
+    const now = new Date();
+    const earlier = new Date(now.getTime() - 10 * 60_000);
+    vi.mocked(tuyaClient.fetchBatchStatuses).mockResolvedValue(
+      new Map([
+        ['tuya_plug', [{ code: 'cur_power', value: 1500 }, { code: 'cur_voltage', value: 2310 }]],
+        ['tuya_door', [{ code: 'doorcontact_state', value: true }, { code: 'battery_percentage', value: 15 }]],
+        ['tuya_cover', [{ code: 'percent_state', value: 100 }]],
+        ['tuya_smoke', [{ code: 'smoke_sensor_status', value: 'alarm' }]],
+      ])
+    );
+    vi.mocked(tuyaClient.fetchTuyaDeviceReportLogs).mockResolvedValue([
+      { code: 'doorcontact_state', value: true, eventTimeMs: earlier.getTime() + 60_000 },
+      { code: 'temper_alarm', value: true, eventTimeMs: earlier.getTime() + 60_000 },
+      { code: 'percent_state', value: 50, eventTimeMs: earlier.getTime() + 120_000 },
+      { code: 'smoke_sensor_status', value: 'alarm', eventTimeMs: earlier.getTime() + 180_000 },
+      { code: 'battery_percentage', value: 9, eventTimeMs: earlier.getTime() + 180_000 },
+    ]);
+    vi.mocked(tuyaClient.fetchTuyaDeviceLogs).mockResolvedValue([]);
+
+    const allDevs = await ctx.db.select().from(devices);
+    for (const d of allDevs) {
+      await ctx.db.update(devices).set({ lastSeenAt: earlier }).where(eq(devices.id, d.id));
+    }
+    const freshDevs = await ctx.db.select().from(devices);
+
+    const coll = await collectTuyaReadingsInDb(ctx.db, freshDevs, now, now.getTime() + 30_000);
+    expect(coll.updatedCount).toBe(4);
+    expect(coll.readingsInserted).toBeGreaterThanOrEqual(3);
+    expect((await ctx.db.select().from(deviceEvents)).length).toBeGreaterThan(0);
+
+    // Room sync
+    const roomSync = await syncRoomsFromTuya();
+    expect(roomSync.mode).toBe('live');
+    expect(roomSync.roomsFound).toBe(2);
+  });
+
+  it('syncs Somfy devices, readings + execution history, rooms, and error state', async () => {
+    vi.mocked(somfyClient.getSomfyConfig).mockReturnValue({
+      configured: false,
+      email: '',
+      password: '',
+      region: 'eu',
+      baseUrl: 'https://ha101-1.overkiz.com',
+      gatewayIp: null,
+      gatewayMac: null,
+    });
+    await expect(syncSomfyDevices()).rejects.toThrow(/manquants/);
+    await expect(syncRoomsFromSomfy()).rejects.toThrow(/manquants/);
+
+    vi.mocked(somfyClient.getSomfyConfig).mockReturnValue({
+      configured: true,
+      email: 'u@example.com',
+      password: 'pw',
+      region: 'eu',
+      baseUrl: 'https://ha101-1.overkiz.com',
+      gatewayIp: null,
+      gatewayMac: null,
+    });
+    vi.mocked(somfyClient.fetchSomfyInventoryWithSession).mockResolvedValue({
+      inventory: {
+        roomNames: ['Salon'],
+        devices: [
+          {
+            externalId: 'io://gw1/1',
+            name: 'Volet Salon',
+            roomName: 'Salon',
+            manufacturer: 'Somfy',
+            model: 'io:RollerShutter',
+            deviceType: 'RollerShutter',
+            category: 'other',
+            isOnline: true,
+            tempC: null,
+            humidityPct: null,
+            batteryPct: 80,
+            contactOpen: null,
+            powerW: null,
+            rawTraits: [{ code: 'core:ClosureState', value: 25 }],
+          },
+          {
+            externalId: 'io://gw1/2',
+            name: 'Sonde Jardin',
+            roomName: 'Salon',
+            manufacturer: 'Somfy',
+            model: 'io:Temp',
+            deviceType: 'TemperatureSensor',
+            category: 'climate',
+            isOnline: true,
+            tempC: 19.5,
+            humidityPct: 55,
+            batteryPct: 90,
+            contactOpen: null,
+            powerW: null,
+            rawTraits: [],
+          },
+        ],
+      },
+      sessionCookie: 'JSESSIONID=s1',
+      sessionRenewed: true,
+      region: 'eu',
+      baseUrl: 'https://ha101-1.overkiz.com',
+    });
+
+    const sync1 = await syncSomfyDevices();
+    expect(sync1.newCount).toBe(2);
+    const sync2 = await syncSomfyDevices();
+    expect(sync2.newCount).toBe(0);
+
+    const now = new Date();
+    vi.mocked(somfyClient.fetchSomfyHistoryExecutions).mockResolvedValue([
+      {
+        executionId: 'exec-1',
+        deviceURL: 'io://gw1/1',
+        commandName: 'setClosure',
+        parameters: [100],
+        label: 'Fermeture soir',
+        owner: 'admin',
+        executionType: 'IMMEDIATE_EXECUTION',
+        state: 'FAILED',
+        timestampMs: now.getTime() - 60_000,
+      },
+    ]);
+
+    const sfDevs = await ctx.db.select().from(devices);
+    const coll = await collectSomfyReadingsInDb(ctx.db, sfDevs, now, now.getTime() + 30_000);
+    expect(coll.updatedCount).toBe(2);
+    expect(coll.readingsInserted).toBeGreaterThanOrEqual(2);
+    expect((await ctx.db.select().from(deviceEvents)).some((e) => e.vendor === 'somfy')).toBe(true);
+
+    const roomSync = await syncRoomsFromSomfy();
+    expect(roomSync.mode).toBe('live');
+
+    // Error persistence
+    vi.mocked(somfyClient.fetchSomfyInventoryWithSession).mockRejectedValueOnce(new Error('sf boom'));
+    await expect(syncSomfyDevices()).rejects.toThrow(/sf boom/);
+    const [conn] = await ctx.db
+      .select()
+      .from(vendorConnections)
+      .where(eq(vendorConnections.vendor, 'somfy'));
+    expect(conn.status).toBe('error');
+  });
+
+  it('syncs Kasa devices, readings, rooms, and error state', async () => {
+    vi.mocked(kasaClient.getKasaConfig).mockReturnValue({
+      configured: false,
+      email: '',
+      password: '',
+      region: 'eu',
+      cloudUrl: 'https://eu-wap.tplinkcloud.com',
+      explicitCloudUrl: false,
+      terminalUuid: 'uuid',
+    });
+    await expect(syncKasaDevices()).rejects.toThrow(/manquants/);
+    await expect(syncRoomsFromKasa()).rejects.toThrow(/manquants/);
+
+    vi.mocked(kasaClient.getKasaConfig).mockReturnValue({
+      configured: true,
+      email: 'u@example.com',
+      password: 'pw',
+      region: 'eu',
+      cloudUrl: 'https://eu-wap.tplinkcloud.com',
+      explicitCloudUrl: false,
+      terminalUuid: 'uuid',
+    });
+    vi.mocked(kasaClient.fetchKasaInventory).mockResolvedValue({
+      roomNames: ['Bureau'],
+      devices: [
+        {
+          externalId: 'kasa-ext-1',
+          name: 'Prise PC',
+          roomName: 'Bureau',
+          manufacturer: 'TP-Link',
+          model: 'HS110',
+          deviceType: 'IOT.SMARTPLUGSWITCH',
+          category: 'power',
+          isOnline: true,
+          tempC: null,
+          humidityPct: null,
+          batteryPct: null,
+          contactOpen: null,
+          powerW: 120,
+          voltageV: 230,
+          addEleKwh: 5.2,
+          macAddress: 'AA:BB:CC:DD:EE:02',
+          rawTraits: [{ code: 'power_w', value: 120 }],
+        },
+      ],
+      sessionToken: 'kasa-tok',
+      cloudUrl: 'https://eu-wap.tplinkcloud.com',
+    });
+
+    const s1 = await syncKasaDevices();
+    expect(s1.newCount).toBe(1);
+    const s2 = await syncKasaDevices();
+    expect(s2.newCount).toBe(0);
+
+    const kasaDevs = await ctx.db.select().from(devices);
+    const coll = await collectKasaReadingsInDb(ctx.db, kasaDevs, new Date());
+    expect(coll.readingsInserted).toBe(1);
+    expect((await ctx.db.select().from(metricReadings)).length).toBe(1);
+
+    const roomSync = await syncRoomsFromKasa();
+    expect(roomSync.mode).toBe('live');
+
+    vi.mocked(kasaClient.fetchKasaInventory).mockRejectedValueOnce(new Error('kasa down'));
+    await expect(collectKasaReadingsInDb(ctx.db, kasaDevs, new Date())).rejects.toThrow(/kasa down/);
+    const [conn] = await ctx.db
+      .select()
+      .from(vendorConnections)
+      .where(eq(vendorConnections.vendor, 'kasa'));
+    expect(conn.status).toBe('error');
+  });
+});
