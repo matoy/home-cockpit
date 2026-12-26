@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  isTuyaBatteryDpCode,
+  isTuyaBatteryPercentageCode,
+  parseTuyaBatteryValue,
+} from '@/lib/vendors/tuya/dp-parser';
+import {
   autoDetectDpConfig,
   extractMetricsFromStatus,
   fetchBatchFactoryInfos,
@@ -698,5 +703,80 @@ describe('tuya-client', () => {
         battery: { code: 'battery_state', scale: 1 },
       }).batteryPct
     ).toBe(5);
+  });
+
+  it('recognizes extended battery DP variants and ignores voltage DPs for percentage mapping', () => {
+    expect(isTuyaBatteryDpCode('battery_status')).toBe(true);
+    expect(isTuyaBatteryDpCode('va_battery_percentage')).toBe(true);
+    expect(isTuyaBatteryDpCode('bat_percentage')).toBe(true);
+    expect(isTuyaBatteryDpCode('electricity_left')).toBe(true);
+    expect(isTuyaBatteryDpCode('battery_voltage')).toBe(true);
+    expect(isTuyaBatteryDpCode('low_battery')).toBe(true);
+    expect(isTuyaBatteryDpCode('cur_power')).toBe(false);
+    expect(isTuyaBatteryDpCode('')).toBe(false);
+
+    expect(isTuyaBatteryPercentageCode('va_battery_percentage')).toBe(true);
+    expect(isTuyaBatteryPercentageCode('battery_voltage')).toBe(false);
+    expect(isTuyaBatteryPercentageCode('battery_alarm')).toBe(false);
+    expect(isTuyaBatteryPercentageCode('low_battery')).toBe(false);
+
+    expect(parseTuyaBatteryValue('battery_percentage', null)).toEqual({
+      pct: null,
+      isLowBattery: false,
+    });
+    expect(parseTuyaBatteryValue('battery_percentage', '85%')).toEqual({
+      pct: 85,
+      isLowBattery: false,
+    });
+    expect(parseTuyaBatteryValue('battery_status', 'mid')).toEqual({
+      pct: 60,
+      isLowBattery: false,
+    });
+    expect(parseTuyaBatteryValue('battery_status', 'critical')).toEqual({
+      pct: 5,
+      isLowBattery: true,
+    });
+    expect(parseTuyaBatteryValue('battery_voltage', 3050)).toEqual({
+      pct: null,
+      isLowBattery: false,
+    });
+    expect(parseTuyaBatteryValue('low_battery', true)).toEqual({
+      pct: null,
+      isLowBattery: true,
+    });
+    expect(parseTuyaBatteryValue('battery_alarm', 'alarm')).toEqual({
+      pct: null,
+      isLowBattery: true,
+    });
+    expect(parseTuyaBatteryValue('battery_alarm', 1)).toEqual({
+      pct: null,
+      isLowBattery: true,
+    });
+    expect(parseTuyaBatteryValue('battery_alarm', 'normal')).toEqual({
+      pct: null,
+      isLowBattery: false,
+    });
+
+    expect(
+      autoDetectDpConfig([{ code: 'battery_status', value: 'high' }], {}, 'hps').dpConfig.battery
+    ).toEqual({ code: 'battery_status', scale: 1 });
+    expect(
+      autoDetectDpConfig([{ code: 'va_battery_percentage', value: 88 }], {}, 'hps').dpConfig.battery
+    ).toEqual({ code: 'va_battery_percentage', scale: 1 });
+    expect(
+      autoDetectDpConfig([{ code: 'bat_percentage', value: 73 }], {}, 'hps').dpConfig.battery
+    ).toEqual({ code: 'bat_percentage', scale: 1 });
+    expect(
+      autoDetectDpConfig([{ code: 'electricity_left', value: 52 }], {}, 'hps').dpConfig.battery
+    ).toEqual({ code: 'electricity_left', scale: 1 });
+    expect(
+      autoDetectDpConfig([{ code: 'custom_battery_pct', value: 64 }], {}, 'hps').dpConfig.battery
+    ).toBeUndefined();
+    expect(
+      autoDetectDpConfig([{ code: 'va_batt_val', value: 91 }], {}, 'hps').dpConfig.battery
+    ).toEqual({ code: 'va_batt_val', scale: 1 });
+    expect(
+      autoDetectDpConfig([{ code: 'battery_voltage', value: 3000 }], {}, 'hps').dpConfig.battery
+    ).toBeUndefined();
   });
 });

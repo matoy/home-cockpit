@@ -117,6 +117,8 @@ export interface DpMappingField {
   scale: number;
 }
 
+export type DevicePowerSourceOverride = 'battery' | 'mains';
+
 export interface DpConfig {
   power?: DpMappingField;
   voltage?: DpMappingField;
@@ -127,6 +129,7 @@ export interface DpConfig {
   battery?: DpMappingField;
   contact?: DpMappingField;
   motion?: DpMappingField;
+  powerSource?: DevicePowerSourceOverride;
 }
 
 export interface RawDpStatus {

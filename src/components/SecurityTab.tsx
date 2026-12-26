@@ -48,7 +48,7 @@ import {
   isXiaomiSecurityOrHomeDevice,
   type XiaomiDeviceSummary,
 } from '@/lib/vendors/xiaomi-display';
-import { resolveDevicePowerSource } from '@/lib/power-source';
+import { resolveDevicePowerSource, type DevicePowerSourceInfo } from '@/lib/power-source';
 import { DeviceEventLogPanel } from './DeviceEventLogPanel';
 import { ConnectivityBatteryKpi, PowerSourceTile } from './ui';
 import { useI18n } from './I18nProvider';
@@ -76,6 +76,7 @@ interface SecurityItem {
   xsense: XSenseDeviceSummary | null;
   xiaomi: XiaomiDeviceSummary | null;
   motion: MotionPresenceSummary | null;
+  powerInfo: DevicePowerSourceInfo;
   isAlert: boolean;
   isMotionActive: boolean;
   isLowBattery: boolean;
@@ -160,15 +161,17 @@ export function SecurityTab({
       const xs = extractXSenseSummary(dev.lastRawStatus, locale);
       const mi = extractXiaomiSummary(dev.lastRawStatus, locale);
       const motion = extractMotionPresenceSummary(dev, locale);
+      const powerInfo = resolveDevicePowerSource(dev);
       const isAlert = Boolean(xs?.isAlert || mi?.isAlert || motion?.tamperAlert);
       const isMotionActive = Boolean(motion?.isActive);
-      const isLowBattery = dev.lastBatteryPct !== null && dev.lastBatteryPct <= 20;
+      const isLowBattery = powerInfo.isLowBattery;
       items.push({
         device: dev,
         room: dev.roomId !== null ? roomById.get(dev.roomId) ?? null : null,
         xsense: xs,
         xiaomi: mi,
         motion,
+        powerInfo,
         isAlert,
         isMotionActive,
         isLowBattery,
@@ -223,12 +226,12 @@ export function SecurityTab({
         i.xiaomi?.unitType === 'airPurifier' ||
         i.xiaomi?.unitType === 'robotVacuum'
     ).length;
-    const batteryItems = allItems.filter((i) => i.device.lastBatteryPct !== null);
-    const lowBatteryCount = batteryItems.filter((i) => i.isLowBattery).length;
+    const batteryItems = allItems.filter((i) => i.powerInfo.batteryPct !== null);
+    const lowBatteryCount = allItems.filter((i) => i.isLowBattery).length;
     const avgBatteryPct =
       batteryItems.length > 0
         ? Math.round(
-            batteryItems.reduce((s, i) => s + (i.device.lastBatteryPct ?? 0), 0) /
+            batteryItems.reduce((s, i) => s + (i.powerInfo.batteryPct ?? 0), 0) /
               batteryItems.length
           )
         : null;
@@ -267,8 +270,9 @@ export function SecurityTab({
       allItems.map((item) => ({
         name: item.device.customName || item.device.name,
         isOnline: item.device.isOnline,
-        batteryPct: item.device.lastBatteryPct,
-        isMains: resolveDevicePowerSource(item.device).isMains,
+        batteryPct: item.powerInfo.batteryPct,
+        isMains: item.powerInfo.isMains,
+        isLowBattery: item.powerInfo.isLowBattery,
       })),
     [allItems]
   );
@@ -430,7 +434,6 @@ export function SecurityTab({
           title={t('climate.kpiConnectivity')}
           sensors={securitySensors}
           noActiveSensorLabel={t('security.noActiveSensor')}
-          mainsCountLabel={(count) => t('security.mainsCount', { count })}
           lowBatteryLabel={(count) => t('security.lowBatteriesSub', { count })}
         />
       </div>
@@ -519,7 +522,7 @@ export function SecurityTab({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {group.items.map(({ device, xsense, xiaomi, motion, isAlert, isMotionActive }) => {
+                {group.items.map(({ device, xsense, xiaomi, motion, powerInfo, isAlert, isMotionActive }) => {
                   const displayName = device.customName || device.name;
                   const meta = VENDOR_REGISTRY[device.primaryVendor];
                   const rssi = xsense?.wifiRssiDbm ?? xiaomi?.wifiRssiDbm ?? null;
@@ -732,7 +735,7 @@ export function SecurityTab({
                             </p>
                           </div>
                         )}
-                        <PowerSourceTile info={resolveDevicePowerSource(device)} />
+                        <PowerSourceTile info={powerInfo} />
                       </div>
 
                       {/* Badges radio / passerelle / modes Xiaomi */}

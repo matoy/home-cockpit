@@ -371,6 +371,7 @@ export const en: Record<TranslationKey, string> = {
   'climate.onMainsSuffix': ' · {count} mains-powered',
   'climate.avgMinBattery': 'Batteries: avg {avg}% (min {min}%)',
   'climate.mainsCount': '{count} mains-powered sensor(s)',
+  'climate.noBatteryDevice': 'No battery-powered device',
   'climate.noBatteryReported': 'No battery level reported',
   'climate.tempChartTitle': 'Room Temperature Comparison (°C)',
   'climate.tempChartSub': 'Green band: recommended thermal comfort range (19°C – 22°C)',
@@ -808,6 +809,12 @@ export const en: Record<TranslationKey, string> = {
   'devices.dpMacLabel': 'MAC Address',
   'devices.dpHcNote':
     'Public Siemens Home Connect cloud API does not expose local IP (MAC is extracted from BSH haId when present).',
+  'devices.dpPowerSourceTitle': 'Power source',
+  'devices.dpPowerSourceAuto': 'Automatic',
+  'devices.dpPowerSourceBattery': 'Battery',
+  'devices.dpPowerSourceMains': 'Mains',
+  'devices.dpPowerSourceHint':
+    'Override the power source if the vendor does not expose a battery DP.',
   'devices.dpFieldPower': 'Power (W)',
   'devices.dpFieldAddEle': 'Energy meter (kWh)',
   'devices.dpFieldVoltage': 'Voltage (V)',

@@ -244,7 +244,11 @@ export async function PATCH(request: Request) {
       if (!dpObj) {
         return NextResponse.json({ error: 'Configuration DP invalide.' }, { status: 400 });
       }
-      updates.dpConfig = dpObj as DpConfig;
+      const sanitizedDp: DpConfig = { ...(dpObj as DpConfig) };
+      if (sanitizedDp.powerSource !== 'battery' && sanitizedDp.powerSource !== 'mains') {
+        delete sanitizedDp.powerSource;
+      }
+      updates.dpConfig = sanitizedDp;
     }
 
     if (body.primaryVendor !== undefined) {

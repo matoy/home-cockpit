@@ -2,6 +2,7 @@
 
 import { Battery, BatteryWarning } from 'lucide-react';
 import { useI18n } from '@/components/I18nProvider';
+import { computeConnectivityBatteryStats } from '@/lib/power-source';
 import { cn } from '@/lib/utils';
 
 export interface ConnectivityBatterySensor {
@@ -9,46 +10,38 @@ export interface ConnectivityBatterySensor {
   isOnline: boolean;
   batteryPct: number | null;
   isMains?: boolean;
+  isLowBattery?: boolean;
 }
 
 export interface ConnectivityBatteryKpiProps {
   title: string;
   sensors: ConnectivityBatterySensor[];
   noActiveSensorLabel: string;
-  mainsCountLabel: (count: number) => string;
   lowBatteryLabel: (count: number) => string;
   className?: string;
 }
 
 /**
  * Carte KPI standardisée Connectivité & Piles (Climat, Ouvertures, Sécurité).
+ * Ne comptabilise strictement que les appareils alimentés sur piles/batterie.
  */
 export function ConnectivityBatteryKpi({
   title,
   sensors,
   noActiveSensorLabel,
-  mainsCountLabel,
   lowBatteryLabel,
   className,
 }: ConnectivityBatteryKpiProps) {
   const { t } = useI18n();
 
-  const totalCount = sensors.length;
-  const onlineCount = sensors.filter((s) => s.isOnline).length;
-  const withBattery = sensors.filter(
-    (s): s is ConnectivityBatterySensor & { batteryPct: number } =>
-      s.batteryPct !== null && Number.isFinite(s.batteryPct)
-  );
-  const mainsPoweredCount = sensors.filter(
-    (s) => s.batteryPct === null && Boolean(s.isMains)
-  ).length;
-  const lowBatteryCount = withBattery.filter((s) => s.batteryPct <= 20).length;
-  const avgBatteryPct =
-    withBattery.length > 0
-      ? Math.round(withBattery.reduce((sum, s) => sum + s.batteryPct, 0) / withBattery.length)
-      : null;
-  const minBatteryPct =
-    withBattery.length > 0 ? Math.min(...withBattery.map((s) => s.batteryPct)) : null;
+  const {
+    batterySensors,
+    totalCount,
+    onlineCount,
+    lowBatteryCount,
+    avgBatteryPct,
+    minBatteryPct,
+  } = computeConnectivityBatteryStats(sensors);
 
   return (
     <div className={cn('rounded-2xl border border-slate-800 bg-slate-900/70 p-5', className)}>
@@ -74,7 +67,7 @@ export function ConnectivityBatteryKpi({
       <div
         className="mt-3 flex items-baseline gap-2"
         title={
-          sensors
+          batterySensors
             .map(
               (s) =>
                 `${s.name} (${s.isOnline ? t('common.online') : t('common.offline')})`
@@ -94,22 +87,14 @@ export function ConnectivityBatteryKpi({
         }`}
       >
         {lowBatteryCount > 0
-          ? `${lowBatteryLabel(lowBatteryCount)}${
-              mainsPoweredCount > 0
-                ? t('climate.onMainsSuffix', { count: mainsPoweredCount })
-                : ''
-            }`
+          ? lowBatteryLabel(lowBatteryCount)
           : avgBatteryPct !== null
-            ? `${t('climate.avgMinBattery', {
+            ? t('climate.avgMinBattery', {
                 avg: avgBatteryPct,
                 min: minBatteryPct ?? 0,
-              })}${
-                mainsPoweredCount > 0
-                  ? t('climate.onMainsSuffix', { count: mainsPoweredCount })
-                  : ''
-              }`
-            : mainsPoweredCount > 0
-              ? mainsCountLabel(mainsPoweredCount)
+              })
+            : totalCount === 0
+              ? t('climate.noBatteryDevice')
               : t('climate.noBatteryReported')}
       </p>
     </div>

@@ -371,6 +371,7 @@ export const it: Record<TranslationKey, string> = {
   'climate.onMainsSuffix': ' · {count} alimentato/i a rete',
   'climate.avgMinBattery': 'Batterie: med. {avg}% (min {min}%)',
   'climate.mainsCount': '{count} sensore/i su rete elettrica',
+  'climate.noBatteryDevice': 'Nessun dispositivo a batteria',
   'climate.noBatteryReported': 'Nessun livello batteria segnalato',
   'climate.tempChartTitle': 'Confronto Temperatura per Stanza (°C)',
   'climate.tempChartSub':
@@ -810,6 +811,12 @@ export const it: Record<TranslationKey, string> = {
   'devices.dpMacLabel': 'Indirizzo MAC',
   'devices.dpHcNote':
     'L’API cloud pubblica Siemens Home Connect non espone l’IP locale (MAC estratto da BSH haId se presente).',
+  'devices.dpPowerSourceTitle': 'Alimentazione',
+  'devices.dpPowerSourceAuto': 'Automatica',
+  'devices.dpPowerSourceBattery': 'Batteria',
+  'devices.dpPowerSourceMains': 'Rete',
+  'devices.dpPowerSourceHint':
+    'Forza il tipo di alimentazione se il produttore non espone un DP batteria.',
   'devices.dpFieldPower': 'Potenza (W)',
   'devices.dpFieldAddEle': 'Contatore energia (kWh)',
   'devices.dpFieldVoltage': 'Tensione (V)',

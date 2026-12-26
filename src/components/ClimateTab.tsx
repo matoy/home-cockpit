@@ -97,12 +97,16 @@ export function ClimateTab({ data }: ClimateTabProps) {
         }
         return true;
       })
-      .map((d) => ({
-        name: d.customName || d.name,
-        isOnline: d.isOnline,
-        batteryPct: d.lastBatteryPct,
-        isMains: resolveDevicePowerSource(d).isMains,
-      }));
+      .map((d) => {
+        const powerInfo = resolveDevicePowerSource(d);
+        return {
+          name: d.customName || d.name,
+          isOnline: d.isOnline,
+          batteryPct: powerInfo.batteryPct,
+          isMains: powerInfo.isMains,
+          isLowBattery: powerInfo.isLowBattery,
+        };
+      });
   }, [data.devices, data.selectedRoomId, data.selectedSystem]);
 
   const sortedRoomSummaries = useMemo(() => {
@@ -207,7 +211,6 @@ export function ClimateTab({ data }: ClimateTabProps) {
           title={t('climate.kpiConnectivity')}
           sensors={climateSensors}
           noActiveSensorLabel={t('climate.noActiveSensor')}
-          mainsCountLabel={(count) => t('climate.mainsCount', { count })}
           lowBatteryLabel={(count) => t('climate.lowBatteryCount', { count })}
         />
       </div>

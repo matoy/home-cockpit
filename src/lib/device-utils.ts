@@ -15,7 +15,9 @@ export const LIGHTING_TUYA_CATEGORIES = new Set([
 export const MOTION_TUYA_CATEGORIES = new Set(['pir', 'hps']);
 
 function hasExplicitDpMapping(dpConfig: DpConfig | null | undefined): boolean {
-  return Object.values(dpConfig ?? {}).some((v) => Boolean(v?.code));
+  return Object.values(dpConfig ?? {}).some(
+    (v) => typeof v === 'object' && v !== null && Boolean((v as { code?: string }).code)
+  );
 }
 
 /**

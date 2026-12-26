@@ -75,8 +75,9 @@ export function ContactsTab({ data, onNavigateTab }: ContactsTabProps) {
         return {
           name: s.name,
           isOnline: s.isOnline,
-          batteryPct: s.batteryPct,
+          batteryPct: powerInfo.batteryPct,
           isMains: powerInfo.isMains,
+          isLowBattery: powerInfo.isLowBattery,
         };
       }),
     [contacts.sensors, deviceById]
@@ -193,7 +194,6 @@ export function ContactsTab({ data, onNavigateTab }: ContactsTabProps) {
           title={t('contacts.kpiConnectivity')}
           sensors={contactSensorsHealth}
           noActiveSensorLabel={t('contacts.noActiveSensor')}
-          mainsCountLabel={(count) => t('contacts.mainsCount', { count })}
           lowBatteryLabel={(count) => t('contacts.lowBatteryCount', { count })}
         />
       </div>

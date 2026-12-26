@@ -369,6 +369,7 @@ export const fr = {
   'climate.onMainsSuffix': ' · {count} sur secteur',
   'climate.avgMinBattery': 'Piles : moy. {avg}% (min {min}%)',
   'climate.mainsCount': '{count} sonde(s) sur secteur',
+  'climate.noBatteryDevice': 'Aucun appareil sur piles',
   'climate.noBatteryReported': 'Aucun niveau de pile remonté',
   'climate.tempChartTitle': 'Comparatif Température par Pièce (°C)',
   'climate.tempChartSub':
@@ -812,6 +813,12 @@ export const fr = {
   'devices.dpMacLabel': 'Adresse MAC',
   'devices.dpHcNote':
     "L'API cloud publique Siemens Home Connect n'expose pas l'IP locale (la MAC est extraite automatiquement du haId BSH si présent).",
+  'devices.dpPowerSourceTitle': 'Source d’alimentation',
+  'devices.dpPowerSourceAuto': 'Automatique',
+  'devices.dpPowerSourceBattery': 'Piles / Batterie',
+  'devices.dpPowerSourceMains': 'Secteur',
+  'devices.dpPowerSourceHint':
+    'Forcer le type d’alimentation si le fabricant ne remonte pas de DP batterie.',
   'devices.dpFieldPower': 'Puissance (W)',
   'devices.dpFieldAddEle': 'Compteur énergie (kWh)',
   'devices.dpFieldVoltage': 'Tension (V)',

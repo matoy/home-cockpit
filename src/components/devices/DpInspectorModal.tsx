@@ -109,6 +109,48 @@ export function DpInspectorModal({
           )}
         </div>
 
+        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-medium text-slate-200">{t('devices.dpPowerSourceTitle')}</div>
+            <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5">
+              {(
+                [
+                  { value: undefined, label: t('devices.dpPowerSourceAuto') },
+                  { value: 'battery', label: t('devices.dpPowerSourceBattery') },
+                  { value: 'mains', label: t('devices.dpPowerSourceMains') },
+                ] as const
+              ).map((opt) => {
+                const active = dpDraft.powerSource === opt.value;
+                return (
+                  <button
+                    key={opt.value ?? 'auto'}
+                    type="button"
+                    onClick={() => {
+                      const next: DpConfig = { ...dpDraft };
+                      if (opt.value) {
+                        next.powerSource = opt.value;
+                      } else {
+                        delete next.powerSource;
+                      }
+                      onChangeDpDraft(next);
+                    }}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                      active
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-400">
+            {t('devices.dpPowerSourceHint')}
+          </p>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           {dpFields.map(({ key, label }) => {
             const current = dpDraft[key] ?? { code: '', scale: 1 };

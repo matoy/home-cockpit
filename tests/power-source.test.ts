@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { getBatteryTone, resolveDevicePowerSource } from '@/lib/power-source';
+import {
+  computeConnectivityBatteryStats,
+  getBatteryTone,
+  resolveDevicePowerSource,
+} from '@/lib/power-source';
 
 describe('power-source helpers', () => {
   it('computes harmonized battery color tones across thresholds', () => {
@@ -43,6 +47,52 @@ describe('power-source helpers', () => {
     expect(resolveDevicePowerSource({ lastBatteryPct: -5 }).batteryPct).toBe(0);
   });
 
+  it('respects manual dpConfig.powerSource override above heuristics and stored values', () => {
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastBatteryPct: 90,
+        dpConfig: { powerSource: 'mains' },
+      })
+    ).toEqual({
+      kind: 'mains',
+      batteryPct: null,
+      isMains: true,
+      isLowBattery: false,
+      tone: 'slate',
+    });
+
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastBatteryPct: null,
+        dpConfig: { powerSource: 'battery' },
+        lastRawStatus: [{ code: 'power_type', value: 'usb_5v' }],
+      })
+    ).toEqual({
+      kind: 'battery',
+      batteryPct: null,
+      isMains: false,
+      isLowBattery: false,
+      tone: 'slate',
+    });
+
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastBatteryPct: null,
+        dpConfig: { powerSource: 'battery' },
+        lastRawStatus: [{ code: 'bat_percentage', value: 18 }],
+      })
+    ).toEqual({
+      kind: 'battery',
+      batteryPct: 18,
+      isMains: false,
+      isLowBattery: true,
+      tone: 'rose',
+    });
+  });
+
   it('respects explicit power_type / supply_type DP codes over heuristics', () => {
     expect(
       resolveDevicePowerSource({
@@ -72,7 +122,79 @@ describe('power-source helpers', () => {
     });
   });
 
-  it('detects battery-powered devices from dpConfig, raw battery DP codes, and mcs/pir fallbacks', () => {
+  it('extracts live battery level and low-battery alarms directly from lastRawStatus when lastBatteryPct is null', () => {
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastBatteryPct: null,
+        lastRawStatus: [{ code: 'battery_percentage', value: 74 }],
+      })
+    ).toEqual({
+      kind: 'battery',
+      batteryPct: 74,
+      isMains: false,
+      isLowBattery: false,
+      tone: 'emerald',
+    });
+
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastBatteryPct: null,
+        lastRawStatus: [{ code: 'battery_status', value: 'high' }],
+      })
+    ).toEqual({
+      kind: 'battery',
+      batteryPct: 100,
+      isMains: false,
+      isLowBattery: false,
+      tone: 'emerald',
+    });
+
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastBatteryPct: null,
+        lastRawStatus: [{ code: 'bat_state', value: 'low' }],
+      })
+    ).toEqual({
+      kind: 'battery',
+      batteryPct: 15,
+      isMains: false,
+      isLowBattery: true,
+      tone: 'rose',
+    });
+
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastBatteryPct: null,
+        lastRawStatus: [{ code: 'low_battery', value: true }],
+      })
+    ).toEqual({
+      kind: 'battery',
+      batteryPct: null,
+      isMains: false,
+      isLowBattery: true,
+      tone: 'rose',
+    });
+
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastBatteryPct: null,
+        lastRawStatus: [{ code: 'battery_voltage', value: 3000 }],
+      })
+    ).toEqual({
+      kind: 'battery',
+      batteryPct: null,
+      isMains: false,
+      isLowBattery: false,
+      tone: 'slate',
+    });
+  });
+
+  it('detects battery-powered devices from dpConfig, hybrid hps+pir, raw battery DPs, and mcs/pir fallbacks', () => {
     expect(
       resolveDevicePowerSource({
         tuyaCategory: 'hps',
@@ -87,9 +209,60 @@ describe('power-source helpers', () => {
       }).kind
     ).toBe('battery');
 
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastRawStatus: [
+          { code: 'presence_state', value: 'presence' },
+          { code: 'pir', value: 'none' },
+        ],
+      }).kind
+    ).toBe('battery');
+
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastRawStatus: [
+          { code: 'presence_state', value: 'presence' },
+          { code: 'pir', value: 'none' },
+          { code: 'power_type', value: 'usb_5v' },
+        ],
+      }).kind
+    ).toBe('mains');
+
     expect(resolveDevicePowerSource({ tuyaCategory: 'pir' }).kind).toBe('battery');
     expect(resolveDevicePowerSource({ tuyaCategory: 'mcs' }).kind).toBe('battery');
     expect(resolveDevicePowerSource({ tuyaCategory: 'hps' }).kind).toBe('mains');
     expect(resolveDevicePowerSource({ tuyaCategory: 'baseStation' }).isMains).toBe(true);
+  });
+
+  it('computes Connectivity & Batteries KPI stats strictly over battery-powered devices', () => {
+    const stats = computeConnectivityBatteryStats([
+      { name: 'PIR Entrée', isOnline: true, batteryPct: 80, isMains: false },
+      { name: 'Détecteur Fumée', isOnline: false, batteryPct: 20, isMains: false, isLowBattery: true },
+      { name: 'Capteur Alarme', isOnline: true, batteryPct: null, isMains: false, isLowBattery: true },
+      { name: 'Station Base', isOnline: true, batteryPct: null, isMains: true },
+      { name: 'Radar Secteur', isOnline: false, batteryPct: 100, isMains: true },
+    ]);
+
+    expect(stats.totalCount).toBe(3);
+    expect(stats.onlineCount).toBe(2);
+    expect(stats.avgBatteryPct).toBe(50);
+    expect(stats.minBatteryPct).toBe(20);
+    expect(stats.lowBatteryCount).toBe(2);
+    expect(stats.batterySensors.map((s) => s.name)).toEqual([
+      'PIR Entrée',
+      'Détecteur Fumée',
+      'Capteur Alarme',
+    ]);
+
+    const empty = computeConnectivityBatteryStats([
+      { name: 'Radar Secteur', isOnline: true, batteryPct: null, isMains: true },
+    ]);
+    expect(empty.totalCount).toBe(0);
+    expect(empty.onlineCount).toBe(0);
+    expect(empty.avgBatteryPct).toBeNull();
+    expect(empty.minBatteryPct).toBeNull();
+    expect(empty.lowBatteryCount).toBe(0);
   });
 });

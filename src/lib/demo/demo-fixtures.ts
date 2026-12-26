@@ -485,6 +485,7 @@ export function createDemoDevices(alignedNow: Date): DeviceRecord[] {
       lastRawStatus: [
         { code: 'presence_state', value: 'presence' },
         { code: 'pir', value: 'none' },
+        { code: 'power_type', value: 'usb_5v' },
         { code: 'target_dis_closest', value: 165 },
         { code: 'illuminance_value', value: 310 },
         { code: 'radar_sensitivity', value: 7 },

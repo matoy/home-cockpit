@@ -29,14 +29,103 @@ const HUMIDITY_CODES = ['va_humidity', 'humidity_value', 'humidity_current', 'hu
 export const TUYA_BATTERY_DP_CODES = [
   'battery_percentage',
   'va_battery',
+  'va_battery_percentage',
   'battery_value',
   'battery_state',
+  'battery_status',
   'battery',
   'battery_level',
   'battery_percent',
+  'bat_percentage',
+  'bat_state',
+  'bat_status',
+  'batt_percentage',
+  'batt_state',
   'residual_electricity',
+  'electricity_left',
 ] as const;
 const BATTERY_CODES = [...TUYA_BATTERY_DP_CODES];
+const BATTERY_DP_CODE_SET = new Set<string>(TUYA_BATTERY_DP_CODES);
+const BATTERY_CODE_FALLBACK_RE =
+  /^(?:va_)?bat(?:t|tery)?(?:_(?:pct|percent|percentage|val|value|level|state|status|vol|voltage|alarm|low))?$|(?:^|_)(?:low_battery|battery_low|battery_alarm|battery_warning|residual_electricity|electricity_left)(?:_|$)/i;
+const BATTERY_NON_PCT_SUFFIX_RE = /(?:vol|voltage|alarm|low|warning)$/i;
+const BATTERY_VOLTAGE_RE = /(?:vol|voltage)$/i;
+const BATTERY_LOW_ALARM_RE = /(?:low_battery|battery_low|battery_alarm|battery_warning|_low|_alarm|_warning)$/i;
+
+export function isTuyaBatteryDpCode(code: string): boolean {
+  if (!code) return false;
+  const lower = code.trim().toLowerCase();
+  if (!lower) return false;
+  return BATTERY_DP_CODE_SET.has(lower) || BATTERY_CODE_FALLBACK_RE.test(lower);
+}
+
+export function isTuyaBatteryPercentageCode(code: string): boolean {
+  if (!isTuyaBatteryDpCode(code)) return false;
+  const lower = code.trim().toLowerCase();
+  return !BATTERY_NON_PCT_SUFFIX_RE.test(lower) && lower !== 'low_battery';
+}
+
+export function parseTuyaBatteryValue(
+  code: string,
+  value: unknown,
+  scale = 1
+): { pct: number | null; isLowBattery: boolean } {
+  if (value === null || value === undefined) {
+    return { pct: null, isLowBattery: false };
+  }
+
+  const lower = code.trim().toLowerCase();
+  if (BATTERY_LOW_ALARM_RE.test(lower)) {
+    if (typeof value === 'boolean') {
+      return { pct: null, isLowBattery: value };
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return { pct: null, isLowBattery: value > 0 };
+    }
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase();
+      const triggered =
+        normalized === 'true' ||
+        normalized === '1' ||
+        normalized === 'alarm' ||
+        normalized === 'low' ||
+        normalized === 'warning';
+      return { pct: null, isLowBattery: triggered };
+    }
+    return { pct: null, isLowBattery: false };
+  }
+
+  if (BATTERY_VOLTAGE_RE.test(lower)) {
+    return { pct: null, isLowBattery: false };
+  }
+
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const scaled = Math.round(value * (scale || 1) * 1000) / 1000;
+    return { pct: scaled, isLowBattery: scaled <= 20 };
+  }
+
+  if (typeof value === 'string') {
+    const val = value.trim().toLowerCase();
+    if (val === 'high' || val === 'full') return { pct: 100, isLowBattery: false };
+    if (val === 'middle' || val === 'medium' || val === 'normal' || val === 'mid') {
+      return { pct: 60, isLowBattery: false };
+    }
+    if (val === 'low') return { pct: 15, isLowBattery: true };
+    if (val === 'verylow' || val === 'very_low' || val === 'empty' || val === 'critical') {
+      return { pct: 5, isLowBattery: true };
+    }
+    const numericMatch = val.match(/^(-?\d+(?:\.\d+)?)\s*%?$/);
+    if (numericMatch) {
+      const n = Number(numericMatch[1]);
+      if (Number.isFinite(n) && n >= 0 && n <= 100) {
+        const scaled = Math.round(n * (scale || 1) * 1000) / 1000;
+        return { pct: scaled, isLowBattery: scaled <= 20 };
+      }
+    }
+  }
+
+  return { pct: null, isLowBattery: false };
+}
 const CONTACT_CODES = [
   'doorcontact_state',
   'contact_state',
@@ -149,7 +238,15 @@ export function autoDetectDpConfig(
     };
   }
 
-  const batteryDp = findMatchingAnyDp(rawStatus, BATTERY_CODES);
+  let batteryDp = findMatchingAnyDp(rawStatus, BATTERY_CODES);
+  if (!batteryDp) {
+    batteryDp = rawStatus.find(
+      (item) =>
+        item.value !== undefined &&
+        item.value !== null &&
+        isTuyaBatteryPercentageCode(item.code)
+    );
+  }
   if (batteryDp) {
     dpConfig.battery = {
       code: batteryDp.code,
@@ -209,17 +306,10 @@ function readBatteryMetric(
   rawStatus: RawDpStatus[],
   mapping?: { code: string; scale: number }
 ): number | null {
-  const numeric = readScaledMetric(rawStatus, mapping);
-  if (numeric !== null) return numeric;
   if (!mapping?.code) return null;
   const dp = rawStatus.find((item) => item.code === mapping.code);
-  if (!dp || typeof dp.value !== 'string') return null;
-  const val = dp.value.trim().toLowerCase();
-  if (val === 'high' || val === 'full') return 100;
-  if (val === 'middle' || val === 'medium' || val === 'normal') return 60;
-  if (val === 'low') return 15;
-  if (val === 'verylow' || val === 'very_low' || val === 'empty') return 5;
-  return null;
+  if (!dp) return null;
+  return parseTuyaBatteryValue(dp.code, dp.value, mapping.scale || 1).pct;
 }
 
 function readContactMetric(
