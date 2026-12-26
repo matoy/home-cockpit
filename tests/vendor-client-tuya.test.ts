@@ -3,12 +3,14 @@ import {
   isTuyaBatteryDpCode,
   isTuyaBatteryPercentageCode,
   parseTuyaBatteryValue,
+  shouldEnrichTuyaShadow,
 } from '@/lib/vendors/tuya/dp-parser';
 import {
   autoDetectDpConfig,
   extractMetricsFromStatus,
   fetchBatchFactoryInfos,
   fetchBatchStatuses,
+  fetchDeviceShadowProperties,
   fetchDeviceSpecification,
   fetchTuyaAutomations,
   fetchTuyaDeviceLogs,
@@ -17,6 +19,7 @@ import {
   fetchTuyaRoomMapping,
   formatMacAddress,
   getTuyaConfig,
+  mergeRawDpStatuses,
   normalizeTuyaRule,
   resolveTuyaHomeIds,
 } from '@/lib/vendors/tuya-client';
@@ -778,5 +781,86 @@ describe('tuya-client', () => {
     expect(
       autoDetectDpConfig([{ code: 'battery_voltage', value: 3000 }], {}, 'hps').dpConfig.battery
     ).toBeUndefined();
+  });
+
+  it('merges DP statuses, fetches Thing Shadow properties with v1 fallback, and gates enrichment', async () => {
+    expect(
+      mergeRawDpStatuses(
+        [
+          { code: 'presence_state', value: 'none' },
+          { code: 'battery_percentage', value: null },
+        ],
+        [
+          { code: 'presence_state', value: 'presence' },
+          { code: 'battery_percentage', value: 84 },
+          { code: '  ', value: 1 },
+          { code: 'ignored', value: undefined },
+        ],
+        null
+      )
+    ).toEqual([
+      { code: 'presence_state', value: 'none' },
+      { code: 'battery_percentage', value: 84 },
+    ]);
+
+    expect(shouldEnrichTuyaShadow({ tuyaCategory: 'hps' }, [{ code: 'presence_state', value: 'none' }])).toBe(true);
+    expect(
+      shouldEnrichTuyaShadow({ tuyaCategory: 'hps' }, [{ code: 'battery_percentage', value: 84 }])
+    ).toBe(false);
+    expect(shouldEnrichTuyaShadow({ tuyaCategory: 'cz' }, [{ code: 'switch_1', value: true }])).toBe(false);
+    expect(
+      shouldEnrichTuyaShadow(
+        { tuyaCategory: 'cz', dpConfig: { powerSource: 'battery' } },
+        [{ code: 'switch_1', value: true }]
+      )
+    ).toBe(true);
+    expect(shouldEnrichTuyaShadow({ category: 'motion' }, [])).toBe(true);
+
+    expect(await fetchDeviceShadowProperties('')).toEqual([]);
+
+    stubTuyaEnv();
+    vi.stubGlobal(
+      'fetch',
+      makeTuyaFetchRouter((url) => {
+        if (url.pathname === '/v2.0/cloud/thing/hps-1/shadow/properties') {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              result: {
+                properties: [
+                  { code: 'presence_state', value: 'none' },
+                  { code: 'battery_percentage', value: 91 },
+                ],
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname === '/v2.0/cloud/thing/hps-2/shadow/properties') {
+          return new Response(JSON.stringify({ success: false, code: 28841101, msg: 'No perms' }), {
+            status: 403,
+          });
+        }
+        if (url.pathname === '/v1.0/devices/hps-2/status') {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              result: [{ code: 'battery_percentage', value: 72 }],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ success: false, code: 500, msg: 'err' }), { status: 500 });
+      })
+    );
+
+    expect(await fetchDeviceShadowProperties('hps-1')).toEqual([
+      { code: 'presence_state', value: 'none' },
+      { code: 'battery_percentage', value: 91 },
+    ]);
+    expect(await fetchDeviceShadowProperties('hps-2')).toEqual([
+      { code: 'battery_percentage', value: 72 },
+    ]);
+    expect(await fetchDeviceShadowProperties('hps-3')).toEqual([]);
   });
 });

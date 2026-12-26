@@ -580,6 +580,77 @@ export interface TuyaBatchStatusItem {
   status: RawDpStatus[];
 }
 
+export function mergeRawDpStatuses(
+  ...lists: Array<RawDpStatus[] | undefined | null>
+): RawDpStatus[] {
+  const merged: RawDpStatus[] = [];
+  const indexByCode = new Map<string, number>();
+
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || typeof item.code !== 'string') continue;
+      const code = item.code.trim();
+      if (!code || item.value === undefined) continue;
+      const key = code.toLowerCase();
+      const existingIdx = indexByCode.get(key);
+      if (existingIdx === undefined) {
+        indexByCode.set(key, merged.length);
+        merged.push({ code, value: item.value });
+      } else if (merged[existingIdx].value === null && item.value !== null) {
+        merged[existingIdx] = { code: merged[existingIdx].code, value: item.value };
+      }
+    }
+  }
+
+  return merged;
+}
+
+export async function fetchDeviceShadowProperties(deviceId: string): Promise<RawDpStatus[]> {
+  if (!deviceId) return [];
+  const encodedId = encodeURIComponent(deviceId);
+
+  try {
+    const shadow = await tuyaRequest<
+      | { properties?: Array<{ code?: string; value?: unknown }> }
+      | Array<{ code?: string; value?: unknown }>
+    >(`/v2.0/cloud/thing/${encodedId}/shadow/properties`);
+
+    const props = Array.isArray(shadow) ? shadow : shadow?.properties ?? [];
+    const normalized: RawDpStatus[] = [];
+    for (const p of props) {
+      if (p && typeof p.code === 'string' && p.code.trim() !== '' && p.value !== undefined) {
+        normalized.push({ code: p.code.trim(), value: p.value });
+      }
+    }
+    if (normalized.length > 0) {
+      return normalized;
+    }
+  } catch {
+    // Repli sur l'endpoint v1.0 si la permission Thing Shadow v2.0 n'est pas activée
+  }
+
+  try {
+    const legacy = await tuyaRequest<Array<{ code?: string; value?: unknown }>>(
+      `/v1.0/devices/${encodedId}/status`
+    );
+    const normalized: RawDpStatus[] = [];
+    for (const item of legacy ?? []) {
+      if (
+        item &&
+        typeof item.code === 'string' &&
+        item.code.trim() !== '' &&
+        item.value !== undefined
+      ) {
+        normalized.push({ code: item.code.trim(), value: item.value });
+      }
+    }
+    return normalized;
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchBatchStatuses(deviceIds: string[]): Promise<Map<string, RawDpStatus[]>> {
   const result = new Map<string, RawDpStatus[]>();
   if (deviceIds.length === 0) return result;

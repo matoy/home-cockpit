@@ -43,14 +43,17 @@ import {
   extractMetricsFromStatus,
   fetchBatchFactoryInfos,
   fetchBatchStatuses,
+  fetchDeviceShadowProperties,
   fetchDeviceSpecification,
   fetchTuyaAutomations,
   fetchTuyaDevices,
   fetchTuyaRoomMapping,
   formatMacAddress,
   getTuyaConfig,
+  mergeRawDpStatuses,
   type TuyaRawDevice,
 } from '@/lib/vendors/tuya-client';
+import { shouldEnrichTuyaShadow } from '@/lib/vendors/tuya/dp-parser';
 import { isValidVendorId, normalizeSystems } from '@/lib/vendors/registry';
 import type {
   AutomationRuleType,
@@ -98,12 +101,25 @@ export async function syncTuyaDevices(): Promise<VendorSyncResult> {
 
     let newCount = 0;
     for (const raw of rawDevices) {
-      const rawStatus = statusMap.get(raw.id) ?? raw.status ?? [];
       const tuyaRoomName = roomMapping.deviceRoomMap.get(raw.id);
       const mappedRoomId = tuyaRoomName
         ? (roomNameToId.get(tuyaRoomName.trim().toLowerCase()) ?? null)
         : null;
       const existing = state.devices.find((d) => d.id === raw.id);
+      let rawStatus = mergeRawDpStatuses(statusMap.get(raw.id), raw.status);
+      if (
+        shouldEnrichTuyaShadow(
+          {
+            tuyaCategory: raw.category,
+            category: existing?.category,
+            dpConfig: existing?.dpConfig,
+          },
+          rawStatus
+        )
+      ) {
+        const shadowStatus = await fetchDeviceShadowProperties(raw.id).catch(() => []);
+        rawStatus = mergeRawDpStatuses(rawStatus, shadowStatus);
+      }
       const nextIp = raw.ip?.trim() || null;
       const nextMac =
         factoryInfoMap.get(raw.id)?.mac ?? formatMacAddress(raw.mac) ?? existing?.macAddress ?? null;
@@ -139,7 +155,11 @@ export async function syncTuyaDevices(): Promise<VendorSyncResult> {
         existing.lastAddEleKwh = metrics.addEleKwh;
         existing.lastTempC = metrics.tempC;
         existing.lastHumidityPct = metrics.humidityPct;
-        existing.lastBatteryPct = metrics.batteryPct;
+        existing.lastBatteryPct =
+          metrics.batteryPct ??
+          (existing.dpConfig?.battery?.code && existing.dpConfig?.powerSource !== 'mains'
+            ? existing.lastBatteryPct
+            : null);
         existing.lastContactOpen = metrics.contactOpen;
         existing.lastSeenAt = now.toISOString();
       } else {
@@ -211,8 +231,21 @@ export async function syncTuyaDevices(): Promise<VendorSyncResult> {
   let newCount = 0;
 
   for (const raw of rawDevices) {
-    const rawStatus = statusMap.get(raw.id) ?? raw.status ?? [];
     const existing = existingMap.get(raw.id);
+    let rawStatus = mergeRawDpStatuses(statusMap.get(raw.id), raw.status);
+    if (
+      shouldEnrichTuyaShadow(
+        {
+          tuyaCategory: raw.category,
+          category: existing?.category,
+          dpConfig: existing?.dpConfig,
+        },
+        rawStatus
+      )
+    ) {
+      const shadowStatus = await fetchDeviceShadowProperties(raw.id).catch(() => []);
+      rawStatus = mergeRawDpStatuses(rawStatus, shadowStatus);
+    }
     const nextIp = raw.ip?.trim() || existing?.ipAddress || null;
     const nextMac =
       factoryInfoMap.get(raw.id)?.mac ?? formatMacAddress(raw.mac) ?? existing?.macAddress ?? null;
@@ -274,7 +307,11 @@ export async function syncTuyaDevices(): Promise<VendorSyncResult> {
           lastAddEleKwh: metrics.addEleKwh,
           lastTempC: metrics.tempC,
           lastHumidityPct: metrics.humidityPct,
-          lastBatteryPct: metrics.batteryPct,
+          lastBatteryPct:
+            metrics.batteryPct ??
+            (dpConfig.battery?.code && dpConfig.powerSource !== 'mains'
+              ? existing.lastBatteryPct
+              : null),
           lastContactOpen: metrics.contactOpen,
         })
         .where(eq(devices.id, raw.id));
@@ -470,7 +507,21 @@ export async function collectTuyaReadingsInDb(
   let updatedCount = 0;
 
   for (const dev of tuyaMonitored) {
-    const rawStatus: RawDpStatus[] = statusMap.get(dev.id) ?? [];
+    let rawStatus: RawDpStatus[] = statusMap.get(dev.id) ?? [];
+    if (
+      hasCollectionBudget(deadlineMs) &&
+      shouldEnrichTuyaShadow(
+        {
+          tuyaCategory: dev.tuyaCategory,
+          category: dev.category,
+          dpConfig: dev.dpConfig,
+        },
+        rawStatus
+      )
+    ) {
+      const shadowStatus = await fetchDeviceShadowProperties(dev.id).catch(() => []);
+      rawStatus = mergeRawDpStatuses(rawStatus, shadowStatus);
+    }
     if (rawStatus.length === 0) continue;
 
     const baseDpConfig = sanitizeDeviceDpConfig(dev.dpConfig ?? {}, dev.tuyaCategory).dpConfig;

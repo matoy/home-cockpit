@@ -338,6 +338,55 @@ function readContactMetric(
   return mapping.scale < 0 ? !isOpen : isOpen;
 }
 
+export const SHADOW_ENRICH_TUYA_CATEGORIES = new Set([
+  'hps',
+  'pir',
+  'mcs',
+  'wsdcg',
+  'ywbj',
+  'sj',
+  'rqbj',
+  'sos',
+  'zd',
+  'ldcg',
+]);
+
+/**
+ * Détermine si un appareil Tuya doit être enrichi via Thing Shadow v2.0
+ * (notamment les capteurs hps dont /v1.0/iot-03/devices/status omet battery_percentage).
+ */
+export function shouldEnrichTuyaShadow(
+  device: {
+    tuyaCategory?: string | null;
+    category?: string | null;
+    dpConfig?: DpConfig | null;
+  },
+  rawStatus: RawDpStatus[]
+): boolean {
+  const hasBatteryInStatus = rawStatus.some(
+    (dp) =>
+      dp &&
+      typeof dp.code === 'string' &&
+      dp.value !== null &&
+      dp.value !== undefined &&
+      isTuyaBatteryDpCode(dp.code)
+  );
+  if (hasBatteryInStatus) return false;
+
+  const tuyaCat = device.tuyaCategory?.toLowerCase() ?? '';
+  if (tuyaCat && SHADOW_ENRICH_TUYA_CATEGORIES.has(tuyaCat)) return true;
+
+  if (
+    device.category === 'motion' ||
+    device.category === 'contact' ||
+    device.category === 'climate'
+  ) {
+    return true;
+  }
+
+  return device.dpConfig?.powerSource === 'battery' || Boolean(device.dpConfig?.battery?.code);
+}
+
 export function extractMetricsFromStatus(
   rawStatus: RawDpStatus[],
   dpConfig: DpConfig

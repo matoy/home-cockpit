@@ -8,6 +8,7 @@ vi.mock('@/lib/vendors/tuya-client', async () => {
     getTuyaConfig: vi.fn(),
     fetchTuyaDevices: vi.fn(),
     fetchBatchStatuses: vi.fn(),
+    fetchDeviceShadowProperties: vi.fn().mockResolvedValue([]),
     fetchTuyaRoomMapping: vi.fn(),
     fetchBatchFactoryInfos: vi.fn(),
     fetchDeviceSpecification: vi.fn(),

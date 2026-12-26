@@ -16,6 +16,7 @@ vi.mock('@/lib/vendors/tuya-client', async () => {
     getTuyaConfig: vi.fn(),
     fetchTuyaDevices: vi.fn(),
     fetchBatchStatuses: vi.fn(),
+    fetchDeviceShadowProperties: vi.fn().mockResolvedValue([]),
     fetchTuyaRoomMapping: vi.fn(),
     fetchBatchFactoryInfos: vi.fn(),
     fetchDeviceSpecification: vi.fn(),
@@ -412,5 +413,64 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
       .from(vendorConnections)
       .where(eq(vendorConnections.vendor, 'kasa'));
     expect(conn.status).toBe('error');
+  });
+
+  it('enriches Tuya hps presence sensors with Thing Shadow battery_percentage during sync and collection', async () => {
+    vi.mocked(tuyaClient.getTuyaConfig).mockReturnValue({
+      configured: true,
+      accessId: 'id',
+      accessSecret: 'sec',
+      region: 'eu',
+      userUid: 'u1',
+      baseUrl: 'https://openapi.tuyaeu.com',
+    });
+    vi.mocked(tuyaClient.fetchTuyaDevices).mockResolvedValue([
+      {
+        id: 'tuya-hps-shadow',
+        name: 'Présence Couloir',
+        category: 'hps',
+        online: true,
+      },
+    ]);
+    const standardHpsStatus = [
+      { code: 'presence_state', value: 'none' },
+      { code: 'sensitivity', value: 6 },
+      { code: 'near_detection', value: 0 },
+      { code: 'far_detection', value: 500 },
+      { code: 'human_motion_state', value: 'none' },
+      { code: 'presence_time', value: 60 },
+      { code: 'illuminance_value', value: 0 },
+      { code: 'indicator', value: true },
+    ];
+    vi.mocked(tuyaClient.fetchBatchStatuses).mockResolvedValue(
+      new Map([['tuya-hps-shadow', standardHpsStatus]])
+    );
+    vi.mocked(tuyaClient.fetchDeviceShadowProperties).mockResolvedValue([
+      { code: 'presence_state', value: 'none' },
+      { code: 'battery_percentage', value: 88 },
+    ]);
+    vi.mocked(tuyaClient.fetchTuyaRoomMapping).mockResolvedValue({
+      roomNames: ['Couloir'],
+      deviceRoomMap: new Map([['tuya-hps-shadow', 'Couloir']]),
+    });
+    vi.mocked(tuyaClient.fetchBatchFactoryInfos).mockResolvedValue(new Map());
+    vi.mocked(tuyaClient.fetchDeviceSpecification).mockResolvedValue({});
+    vi.mocked(tuyaClient.fetchTuyaAutomations).mockResolvedValue({ automations: [] });
+
+    await syncTuyaDevices();
+
+    let [row] = await ctx.db.select().from(devices).where(eq(devices.id, 'tuya-hps-shadow'));
+    expect(row.lastBatteryPct).toBe(88);
+    expect(row.dpConfig?.battery).toEqual({ code: 'battery_percentage', scale: 1 });
+    expect(row.lastRawStatus?.some((dp) => dp.code === 'battery_percentage' && dp.value === 88)).toBe(true);
+
+    // Collection picks up updated battery level from Thing Shadow as well
+    vi.mocked(tuyaClient.fetchDeviceShadowProperties).mockResolvedValue([
+      { code: 'battery_percentage', value: 76 },
+    ]);
+    await collectTuyaReadingsInDb(ctx.db, [row], new Date());
+
+    [row] = await ctx.db.select().from(devices).where(eq(devices.id, 'tuya-hps-shadow'));
+    expect(row.lastBatteryPct).toBe(76);
   });
 });
