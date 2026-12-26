@@ -710,6 +710,8 @@ describe('tuya-client', () => {
 
   it('recognizes extended battery DP variants and ignores voltage DPs for percentage mapping', () => {
     expect(isTuyaBatteryDpCode('battery_status')).toBe(true);
+    expect(isTuyaBatteryDpCode('batttery')).toBe(true);
+    expect(isTuyaBatteryPercentageCode('batttery')).toBe(true);
     expect(isTuyaBatteryDpCode('va_battery_percentage')).toBe(true);
     expect(isTuyaBatteryDpCode('bat_percentage')).toBe(true);
     expect(isTuyaBatteryDpCode('electricity_left')).toBe(true);
@@ -717,6 +719,15 @@ describe('tuya-client', () => {
     expect(isTuyaBatteryDpCode('low_battery')).toBe(true);
     expect(isTuyaBatteryDpCode('cur_power')).toBe(false);
     expect(isTuyaBatteryDpCode('')).toBe(false);
+
+    expect(
+      autoDetectDpConfig([{ code: 'batttery', value: 20 }], {}, 'hps').dpConfig.battery
+    ).toEqual({ code: 'batttery', scale: 1 });
+    expect(
+      extractMetricsFromStatus([{ code: 'batttery', value: 20 }], {
+        battery: { code: 'batttery', scale: 1 },
+      }).batteryPct
+    ).toBe(20);
 
     expect(isTuyaBatteryPercentageCode('va_battery_percentage')).toBe(true);
     expect(isTuyaBatteryPercentageCode('battery_voltage')).toBe(false);

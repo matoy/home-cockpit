@@ -192,6 +192,23 @@ describe('power-source helpers', () => {
       isLowBattery: false,
       tone: 'slate',
     });
+
+    expect(
+      resolveDevicePowerSource({
+        tuyaCategory: 'hps',
+        lastBatteryPct: null,
+        lastRawStatus: [
+          { code: 'presence_state', value: 'none' },
+          { code: 'batttery', value: 20 },
+        ],
+      })
+    ).toEqual({
+      kind: 'battery',
+      batteryPct: 20,
+      isMains: false,
+      isLowBattery: true,
+      tone: 'rose',
+    });
   });
 
   it('detects battery-powered devices from dpConfig, hybrid hps+pir, raw battery DPs, and mcs/pir fallbacks', () => {

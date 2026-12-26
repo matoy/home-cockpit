@@ -34,6 +34,7 @@ export const TUYA_BATTERY_DP_CODES = [
   'battery_state',
   'battery_status',
   'battery',
+  'batttery',
   'battery_level',
   'battery_percent',
   'bat_percentage',
@@ -47,7 +48,7 @@ export const TUYA_BATTERY_DP_CODES = [
 const BATTERY_CODES = [...TUYA_BATTERY_DP_CODES];
 const BATTERY_DP_CODE_SET = new Set<string>(TUYA_BATTERY_DP_CODES);
 const BATTERY_CODE_FALLBACK_RE =
-  /^(?:va_)?bat(?:t|tery)?(?:_(?:pct|percent|percentage|val|value|level|state|status|vol|voltage|alarm|low))?$|(?:^|_)(?:low_battery|battery_low|battery_alarm|battery_warning|residual_electricity|electricity_left)(?:_|$)/i;
+  /^(?:va_)?bat{1,3}(?:ery)?(?:_(?:pct|percent|percentage|val|value|level|state|status|vol|voltage|alarm|low))?$|(?:^|_)(?:low_battery|battery_low|battery_alarm|battery_warning|residual_electricity|electricity_left)(?:_|$)/i;
 const BATTERY_NON_PCT_SUFFIX_RE = /(?:vol|voltage|alarm|low|warning)$/i;
 const BATTERY_VOLTAGE_RE = /(?:vol|voltage)$/i;
 const BATTERY_LOW_ALARM_RE = /(?:low_battery|battery_low|battery_alarm|battery_warning|_low|_alarm|_warning)$/i;
