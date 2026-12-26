@@ -26,7 +26,17 @@ const CURRENT_CODES = ['cur_current', 'current', 'current_a'];
 const ADD_ELE_CODES = ['add_ele', 'forward_energy_total', 'ele', 'total_forward_energy'];
 const TEMP_CODES = ['va_temperature', 'temp_current', 'temp_value', 'temperature'];
 const HUMIDITY_CODES = ['va_humidity', 'humidity_value', 'humidity_current', 'humidity'];
-const BATTERY_CODES = ['battery_percentage', 'va_battery', 'battery_value', 'battery_state'];
+export const TUYA_BATTERY_DP_CODES = [
+  'battery_percentage',
+  'va_battery',
+  'battery_value',
+  'battery_state',
+  'battery',
+  'battery_level',
+  'battery_percent',
+  'residual_electricity',
+] as const;
+const BATTERY_CODES = [...TUYA_BATTERY_DP_CODES];
 const CONTACT_CODES = [
   'doorcontact_state',
   'contact_state',
@@ -205,9 +215,10 @@ function readBatteryMetric(
   const dp = rawStatus.find((item) => item.code === mapping.code);
   if (!dp || typeof dp.value !== 'string') return null;
   const val = dp.value.trim().toLowerCase();
-  if (val === 'high') return 100;
-  if (val === 'middle' || val === 'medium') return 60;
+  if (val === 'high' || val === 'full') return 100;
+  if (val === 'middle' || val === 'medium' || val === 'normal') return 60;
   if (val === 'low') return 15;
+  if (val === 'verylow' || val === 'very_low' || val === 'empty') return 5;
   return null;
 }
 

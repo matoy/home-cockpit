@@ -473,7 +473,20 @@ export async function collectTuyaReadingsInDb(
     const rawStatus: RawDpStatus[] = statusMap.get(dev.id) ?? [];
     if (rawStatus.length === 0) continue;
 
-    const effectiveDpConfig = sanitizeDeviceDpConfig(dev.dpConfig ?? {}, dev.tuyaCategory).dpConfig;
+    const baseDpConfig = sanitizeDeviceDpConfig(dev.dpConfig ?? {}, dev.tuyaCategory).dpConfig;
+    let effectiveDpConfig = baseDpConfig;
+    let dpConfigChanged = false;
+    if (!effectiveDpConfig.battery?.code) {
+      const detectedBatt = autoDetectDpConfig(
+        rawStatus,
+        {},
+        dev.tuyaCategory ?? undefined
+      ).dpConfig.battery;
+      if (detectedBatt) {
+        effectiveDpConfig = { ...effectiveDpConfig, battery: detectedBatt };
+        dpConfigChanged = true;
+      }
+    }
     const metrics = extractMetricsFromStatus(rawStatus, effectiveDpConfig);
     const hasPower = metrics.powerW !== null || metrics.addEleKwh !== null;
     const hasClimate = metrics.tempC !== null || metrics.humidityPct !== null;
@@ -583,6 +596,7 @@ export async function collectTuyaReadingsInDb(
         .set({
           lastRawStatus: rawStatus,
           lastSeenAt: now,
+          ...(dpConfigChanged ? { dpConfig: effectiveDpConfig } : {}),
           ...(metrics.batteryPct !== null ? { lastBatteryPct: metrics.batteryPct } : {}),
         })
         .where(eq(devices.id, dev.id));
@@ -628,6 +642,7 @@ export async function collectTuyaReadingsInDb(
         lastHumidityPct: metrics.humidityPct,
         lastBatteryPct: metrics.batteryPct,
         lastContactOpen: metrics.contactOpen,
+        ...(dpConfigChanged ? { dpConfig: effectiveDpConfig } : {}),
       })
       .where(eq(devices.id, dev.id));
     updatedCount++;

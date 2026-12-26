@@ -28,6 +28,7 @@ import {
 import { buildClimateStatsCsv, triggerCsvDownload } from '@/lib/csv-export';
 import { isActiveClimateSensor } from '@/lib/device-utils';
 import { useI18n } from '@/components/I18nProvider';
+import { resolveDevicePowerSource } from '@/lib/power-source';
 import { Card, ConnectivityBatteryKpi } from '@/components/ui';
 import type { DashboardPayload } from '@/types';
 
@@ -100,7 +101,7 @@ export function ClimateTab({ data }: ClimateTabProps) {
         name: d.customName || d.name,
         isOnline: d.isOnline,
         batteryPct: d.lastBatteryPct,
-        isMains: !d.dpConfig?.battery?.code && d.lastBatteryPct === null,
+        isMains: resolveDevicePowerSource(d).isMains,
       }));
   }, [data.devices, data.selectedRoomId, data.selectedSystem]);
 
@@ -478,16 +479,17 @@ export function ClimateTab({ data }: ClimateTabProps) {
                     ) : (
                       <div className="flex flex-wrap gap-1">
                         {roomClimateSensors.map((s) => {
-                          const pct = s.lastBatteryPct;
-                          const isMains = pct === null && !s.dpConfig?.battery?.code;
+                          const powerInfo = resolveDevicePowerSource(s);
+                          const pct = powerInfo.batteryPct;
+                          const isMains = powerInfo.isMains;
                           const badgeColor =
-                            pct === null
-                              ? 'border-slate-700 bg-slate-800 text-slate-400'
-                              : pct <= 20
-                                ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                                : pct <= 40
-                                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                                  : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300';
+                            powerInfo.tone === 'rose'
+                              ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                              : powerInfo.tone === 'amber'
+                                ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                                : powerInfo.tone === 'emerald'
+                                  ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                                  : 'border-slate-700 bg-slate-800 text-slate-400';
                           const sensorName = s.customName || s.name;
                           return (
                             <span
@@ -505,7 +507,11 @@ export function ClimateTab({ data }: ClimateTabProps) {
                                 <WifiOff className="h-2.5 w-2.5" />
                               )}
                               {isMains && <Plug className="h-2.5 w-2.5" />}
-                              {pct !== null ? `${pct}%` : isMains ? t('climate.mainsBadge') : 'N/A'}
+                              {pct !== null
+                                ? `${pct}%`
+                                : isMains
+                                  ? t('climate.mainsBadge')
+                                  : t('common.batteryUnknownLabel')}
                             </span>
                           );
                         })}

@@ -27,6 +27,7 @@ import {
   type CoverKind,
   type CoverSummary,
 } from '@/lib/covers-utils';
+import { getBatteryTone } from '@/lib/power-source';
 import { DeviceEventLogPanel } from './DeviceEventLogPanel';
 import { useI18n } from './I18nProvider';
 import type {
@@ -627,20 +628,25 @@ export function CoversTab({
                               {t('covers.movementsShort', { count: historyStat.movementsCount })}
                             </span>
                           )}
-                          {summary.batteryPct !== null && (
-                            <span
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
-                                summary.batteryPct <= 20
-                                  ? 'bg-rose-500/15 text-rose-300'
-                                  : 'bg-slate-900 text-slate-300'
-                              }`}
-                            >
-                              {summary.batteryPct <= 20 && (
-                                <BatteryWarning className="h-3 w-3" />
-                              )}
-                              {t('covers.batteryShort', { pct: summary.batteryPct })}
-                            </span>
-                          )}
+                          {summary.batteryPct !== null && (() => {
+                            const battTone = getBatteryTone(summary.batteryPct);
+                            const battClass =
+                              battTone === 'rose'
+                                ? 'bg-rose-500/15 text-rose-300'
+                                : battTone === 'amber'
+                                  ? 'bg-amber-500/15 text-amber-300'
+                                  : 'bg-emerald-500/15 text-emerald-300';
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${battClass}`}
+                              >
+                                {battTone === 'rose' && (
+                                  <BatteryWarning className="h-3 w-3" />
+                                )}
+                                {t('covers.batteryShort', { pct: summary.batteryPct })}
+                              </span>
+                            );
+                          })()}
                         </div>
                         <div className="flex items-center gap-2 ml-auto shrink-0">
                           <button

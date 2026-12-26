@@ -662,4 +662,41 @@ describe('tuya-client', () => {
     expect(dualHps.dpConfig.motion).toEqual({ code: 'presence_state', scale: 1 });
     expect(dualHps.category).toBe('motion');
   });
+
+  it('auto-detects extended Tuya battery DP codes and parses string battery levels', () => {
+    const battLevel = autoDetectDpConfig(
+      [{ code: 'battery_level', value: 78 }],
+      {},
+      'hps'
+    );
+    expect(battLevel.dpConfig.battery).toEqual({ code: 'battery_level', scale: 1 });
+
+    const residual = autoDetectDpConfig(
+      [{ code: 'residual_electricity', value: 64 }],
+      {},
+      'pir'
+    );
+    expect(residual.dpConfig.battery).toEqual({ code: 'residual_electricity', scale: 1 });
+
+    expect(
+      extractMetricsFromStatus([{ code: 'battery_state', value: 'full' }], {
+        battery: { code: 'battery_state', scale: 1 },
+      }).batteryPct
+    ).toBe(100);
+    expect(
+      extractMetricsFromStatus([{ code: 'battery_state', value: 'normal' }], {
+        battery: { code: 'battery_state', scale: 1 },
+      }).batteryPct
+    ).toBe(60);
+    expect(
+      extractMetricsFromStatus([{ code: 'battery_state', value: 'verylow' }], {
+        battery: { code: 'battery_state', scale: 1 },
+      }).batteryPct
+    ).toBe(5);
+    expect(
+      extractMetricsFromStatus([{ code: 'battery_state', value: 'empty' }], {
+        battery: { code: 'battery_state', scale: 1 },
+      }).batteryPct
+    ).toBe(5);
+  });
 });

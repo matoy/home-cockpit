@@ -20,8 +20,10 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { resolveDevicePowerSource } from '@/lib/power-source';
+import { VENDOR_REGISTRY } from '@/lib/vendors/registry';
 import { DeviceEventLogPanel } from './DeviceEventLogPanel';
-import { ConnectivityBatteryKpi } from './ui';
+import { ConnectivityBatteryKpi, PowerSourceTile } from './ui';
 import { useI18n } from './I18nProvider';
 import type { DashboardPayload, TabId } from '@/types';
 
@@ -55,15 +57,30 @@ export function ContactsTab({ data, onNavigateTab }: ContactsTabProps) {
 
   const contactUnifiedEvents = data.deviceEvents?.contact ?? [];
 
-  const contactSensorsHealth = useMemo(() => {
-    const deviceById = new Map(data.devices.map((d) => [d.id, d]));
-    return contacts.sensors.map((s) => ({
-      name: s.name,
-      isOnline: s.isOnline,
-      batteryPct: s.batteryPct,
-      isMains: s.batteryPct === null && !deviceById.get(s.deviceId)?.dpConfig?.battery?.code,
-    }));
-  }, [contacts.sensors, data.devices]);
+  const deviceById = useMemo(
+    () => new Map(data.devices.map((d) => [d.id, d])),
+    [data.devices]
+  );
+
+  const contactSensorsHealth = useMemo(
+    () =>
+      contacts.sensors.map((s) => {
+        const dev = deviceById.get(s.deviceId);
+        const powerInfo = resolveDevicePowerSource({
+          lastBatteryPct: s.batteryPct,
+          dpConfig: dev?.dpConfig,
+          tuyaCategory: dev?.tuyaCategory,
+          lastRawStatus: dev?.lastRawStatus,
+        });
+        return {
+          name: s.name,
+          isOnline: s.isOnline,
+          batteryPct: s.batteryPct,
+          isMains: powerInfo.isMains,
+        };
+      }),
+    [contacts.sensors, deviceById]
+  );
 
   if (contacts.summary.totalSensors === 0) {
     return (
@@ -218,6 +235,14 @@ export function ContactsTab({ data, onNavigateTab }: ContactsTabProps) {
             const isOpen = sensor.isOpen === true;
             const isUnknown = sensor.isOpen === null;
             const isSelected = selectedDeviceId === sensor.deviceId;
+            const dev = deviceById.get(sensor.deviceId);
+            const vendorMeta = dev ? VENDOR_REGISTRY[dev.primaryVendor] : null;
+            const powerInfo = resolveDevicePowerSource({
+              lastBatteryPct: sensor.batteryPct,
+              dpConfig: dev?.dpConfig,
+              tuyaCategory: dev?.tuyaCategory,
+              lastRawStatus: dev?.lastRawStatus,
+            });
             return (
               <div
                 key={sensor.deviceId}
@@ -248,8 +273,17 @@ export function ContactsTab({ data, onNavigateTab }: ContactsTabProps) {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-white truncate">{sensor.name}</h3>
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {vendorMeta && (
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${vendorMeta.badgeClass}`}
+                          >
+                            {vendorMeta.shortLabel}
+                          </span>
+                        )}
+                        <h3 className="text-sm font-semibold text-white truncate">{sensor.name}</h3>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5">
                         <span
                           className="h-2 w-2 rounded-full shrink-0"
                           style={{ backgroundColor: sensor.roomColor }}
@@ -259,43 +293,53 @@ export function ContactsTab({ data, onNavigateTab }: ContactsTabProps) {
                     </div>
                   </div>
 
-                  <span
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shrink-0 ${
-                      isUnknown
-                        ? 'border-slate-600/40 bg-slate-700/40 text-slate-300'
-                        : isOpen
-                          ? 'border-amber-500/40 bg-amber-500/20 text-amber-300'
-                          : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
-                    }`}
-                  >
-                    {isUnknown ? t('contacts.badgeUnknown') : isOpen ? t('contacts.badgeOpen') : t('contacts.badgeClosed')}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shrink-0 ${
+                        isUnknown
+                          ? 'border-slate-600/40 bg-slate-700/40 text-slate-300'
+                          : isOpen
+                            ? 'border-amber-500/40 bg-amber-500/20 text-amber-300'
+                            : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                      }`}
+                    >
+                      {isUnknown ? t('contacts.badgeUnknown') : isOpen ? t('contacts.badgeOpen') : t('contacts.badgeClosed')}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] ${
+                        sensor.isOnline
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {sensor.isOnline ? (
+                        <Wifi className="h-3 w-3" />
+                      ) : (
+                        <WifiOff className="h-3 w-3" />
+                      )}
+                      {sensor.isOnline ? t('common.online') : t('common.offline')}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-slate-800/80 bg-slate-950/50 p-3 text-xs">
-                  <div>
-                    <div className="text-[10px] text-slate-400">{t('contacts.openingsLabel')}</div>
-                    <div className="mt-0.5 font-semibold text-white font-mono">
+                <div className="mt-4 grid grid-cols-3 gap-2">
+                  <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
+                    <span className="text-[10px] text-slate-500 block truncate">
+                      {t('contacts.openingsLabel')}
+                    </span>
+                    <p className="mt-0.5 text-sm font-semibold text-white font-mono">
                       {sensor.openEventsCount}
-                    </div>
+                    </p>
                   </div>
-                  <div>
-                    <div className="text-[10px] text-slate-400">{t('contacts.openDurationLabel')}</div>
-                    <div className="mt-0.5 font-semibold text-white font-mono">
+                  <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
+                    <span className="text-[10px] text-slate-500 block truncate">
+                      {t('contacts.openDurationLabel')}
+                    </span>
+                    <p className="mt-0.5 text-sm font-semibold text-white font-mono">
                       {formatDuration(sensor.openMinutes)}
-                    </div>
+                    </p>
                   </div>
-                  <div>
-                    <div className="text-[10px] text-slate-400">{t('contacts.batteryStatusLabel')}</div>
-                    <div className="mt-0.5 flex items-center gap-1.5 font-mono text-slate-200">
-                      {sensor.isOnline ? (
-                        <Wifi className="h-3 w-3 text-emerald-400" />
-                      ) : (
-                        <WifiOff className="h-3 w-3 text-slate-500" />
-                      )}
-                      <span>{sensor.batteryPct !== null ? `${sensor.batteryPct}%` : '—'}</span>
-                    </div>
-                  </div>
+                  <PowerSourceTile info={powerInfo} />
                 </div>
 
                 <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">

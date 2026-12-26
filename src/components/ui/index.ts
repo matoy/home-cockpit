@@ -10,3 +10,4 @@ export {
   type ConnectivityBatteryKpiProps,
   type ConnectivityBatterySensor,
 } from './ConnectivityBatteryKpi';
+export { PowerSourceTile, type PowerSourceTileProps } from './PowerSourceTile';

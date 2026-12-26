@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
-  Battery,
   CheckCircle2,
   Clock,
   Droplets,
@@ -49,8 +48,9 @@ import {
   isXiaomiSecurityOrHomeDevice,
   type XiaomiDeviceSummary,
 } from '@/lib/vendors/xiaomi-display';
+import { resolveDevicePowerSource } from '@/lib/power-source';
 import { DeviceEventLogPanel } from './DeviceEventLogPanel';
-import { ConnectivityBatteryKpi } from './ui';
+import { ConnectivityBatteryKpi, PowerSourceTile } from './ui';
 import { useI18n } from './I18nProvider';
 import type { DashboardPayload, DeviceRecord, RoomRecord, TabId } from '@/types';
 
@@ -268,8 +268,7 @@ export function SecurityTab({
         name: item.device.customName || item.device.name,
         isOnline: item.device.isOnline,
         batteryPct: item.device.lastBatteryPct,
-        isMains:
-          item.device.lastBatteryPct === null && !item.device.dpConfig?.battery?.code,
+        isMains: resolveDevicePowerSource(item.device).isMains,
       })),
     [allItems]
   );
@@ -520,7 +519,7 @@ export function SecurityTab({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {group.items.map(({ device, xsense, xiaomi, motion, isAlert, isMotionActive, isLowBattery }) => {
+                {group.items.map(({ device, xsense, xiaomi, motion, isAlert, isMotionActive }) => {
                   const displayName = device.customName || device.name;
                   const meta = VENDOR_REGISTRY[device.primaryVendor];
                   const rssi = xsense?.wifiRssiDbm ?? xiaomi?.wifiRssiDbm ?? null;
@@ -733,21 +732,7 @@ export function SecurityTab({
                             </p>
                           </div>
                         )}
-                        {device.lastBatteryPct !== null && (
-                          <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
-                            <span className="text-[10px] text-slate-500 flex items-center gap-1">
-                              <Battery className="h-3 w-3" />
-                              {t('security.batteryLabel')}
-                            </span>
-                            <p
-                              className={`text-sm font-semibold mt-0.5 ${
-                                isLowBattery ? 'text-amber-300' : 'text-emerald-300'
-                              }`}
-                            >
-                              {Math.round(device.lastBatteryPct)} %
-                            </p>
-                          </div>
-                        )}
+                        <PowerSourceTile info={resolveDevicePowerSource(device)} />
                       </div>
 
                       {/* Badges radio / passerelle / modes Xiaomi */}
