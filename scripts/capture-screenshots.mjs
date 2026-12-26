@@ -78,6 +78,11 @@ async function main() {
       await page.waitForTimeout(800);
       await page.screenshot({ path: path.join(OUT_DIR, 'covers-dark.png'), fullPage: false });
 
+      await nav.getByRole('button', { name: /Security & Sensors/ }).click();
+      await page.locator('.recharts-wrapper svg').first().waitFor({ state: 'visible', timeout: 10_000 });
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: path.join(OUT_DIR, 'security-dark.png'), fullPage: false });
+
       await nav.getByRole('button', { name: /kWh Tariffs/ }).click();
       await page.waitForTimeout(800);
       await page.screenshot({ path: path.join(OUT_DIR, 'tariffs-dark.png'), fullPage: false });

@@ -54,6 +54,7 @@ describe('vendor modularity & localized display extractors', () => {
     expect(getVendorBySlug('nonexistent-vendor')).toBeNull();
     expect(VENDOR_DISPLAY_EXTRACTORS.daikin).toBeDefined();
     expect(VENDOR_DISPLAY_EXTRACTORS.somfy).toBeDefined();
+    expect(VENDOR_DISPLAY_EXTRACTORS.tuya).toBeDefined();
   });
 
   it('localizes display summaries and cover states cleanly across all 5 languages', () => {
@@ -301,11 +302,31 @@ describe('vendor modularity & localized display extractors', () => {
       ],
     });
 
+    const tuyaMotionDev = makeDevice({
+      id: 'ty_hps_1',
+      primaryVendor: 'tuya',
+      category: 'motion',
+      tuyaCategory: 'hps',
+      dpConfig: { motion: { code: 'presence_state', scale: 1 } },
+      lastRawStatus: [
+        { code: 'presence_state', value: 'presence' },
+        { code: 'pir', value: 'none' },
+        { code: 'target_dis_closest', value: 180 },
+      ],
+    });
+
     expect(extractVendorDisplaySummary(dkDev, 'en')?.vendor).toBe('daikin');
     expect(extractVendorDisplaySummary(hcDev, 'en')?.vendor).toBe('home_connect');
     expect(extractVendorDisplaySummary(sfDev, 'en')?.vendor).toBe('somfy');
     expect(extractVendorDisplaySummary(xsDev, 'en')?.vendor).toBe('xsense');
     expect(extractVendorDisplaySummary(miDev, 'en')?.vendor).toBe('xiaomi');
+    expect(extractVendorDisplaySummary(tuyaMotionDev, 'en')).toMatchObject({
+      vendor: 'tuya',
+      tone: 'sky',
+      isAlert: false,
+    });
+    expect(extractVendorDisplaySummary(tuyaMotionDev, 'en')?.detailLine).toContain('mmWave');
+    expect(extractVendorDisplaySummary(tuyaMotionDev, 'en')?.badgeText).toContain('Presence');
     expect(extractVendorDisplaySummary(makeDevice(), 'en')).toBeNull();
 
     const map = buildDeviceVendorSummaryMap([dkDev, hcDev, sfDev, xsDev, miDev], 'fr');

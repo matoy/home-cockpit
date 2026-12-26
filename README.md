@@ -35,25 +35,25 @@ All screenshots below are captured directly from the built-in zero-config **Demo
 | :---: | :---: |
 | ![Shutters & Blinds](docs/screenshots/covers-dark.png) | ![kWh Tariffs](docs/screenshots/tariffs-dark.png) |
 
-| Overview (Light Theme) |
-| :---: |
-| ![Overview Light Theme](docs/screenshots/overview-light.png) |
+| Security & Sensors (PIR + mmWave Radar & Activity) | Overview (Light Theme) |
+| :---: | :---: |
+| ![Security & Sensors](docs/screenshots/security-dark.png) | ![Overview Light Theme](docs/screenshots/overview-light.png) |
 
 ---
 
 ## Key Features
 
 - **14 Dedicated Tabs** (with custom calendar & quarter-hour time range picker):
-  - **Overview** — Real-time consumption, Linky coverage indicator, indoor temperature & humidity, active alerts, connected ecosystems, and top power consumers.
+  - **Overview** — Real-time consumption, Linky coverage indicator, indoor temperature & humidity, active alerts, compact motion/presence summary banner, connected ecosystems, and top power consumers.
   - **Health** — System diagnostics (offline alerts with per-device exemption, low batteries, room climate warnings, automation conflicts).
   - **Energy & Costs** — Stacked room/device energy/power/TTC cost charts (slot totals + share % tooltips, CSV export), Linky reference banner, HP/HC/Tempo & full-bill breakdown.
   - **Climate** — Multi-room temperature/humidity comparison, dew point, CSV export, and comfort deviation tracking.
   - **Openings** — Door and window contact sensors with unified Cloud/poll-diff event journal and CSV export.
   - **Shutters & Blinds** — Unified view of shutters, blinds, awnings, and gates (position %, tilt/orientation, per-device yellow tab badge rule inversion, Somfy `/history/executions` & Tuya Cloud logs + CSV export).
   - **HVAC & Heat Pumps** — Heat pumps & Daikin split AC units with ON/OFF, mode, setpoint, and ventilation/error event journal.
-  - **Security & Sensors** — Smoke/CO alarms, water leak sensors, Xiaomi Mi Home home devices, X-Sense/Xiaomi Cloud logs, and battery monitoring.
+  - **Security & Sensors** — Smoke/CO alarms, water leak sensors, Tuya PIR, mmWave (`hps`), and dual-tech radar+PIR presence detectors (illuminance in lux, target distance, sensitivity, last detection, blue active nav pill, tamper alerts, Recharts activity chart, and Tuya Cloud `report-logs`), Xiaomi Mi Home devices, X-Sense/Xiaomi Cloud logs, and battery monitoring.
   - **Automations** — Synced cloud rules and scenes from Tuya Smart with device coverage insights.
-  - **Devices** — Full device inventory, custom names, room assignment, DP auto-detection/mapping, multi-vendor deduplication/linking, and safe single/bulk deletion.
+  - **Devices** — Full device inventory, category filter bar (`power`, `climate`, `contact`, `motion`, `hybrid`, `other`), custom names, room assignment, DP auto-detection/mapping (incl. normal/inverted `motion`), multi-vendor deduplication/linking, and safe single/bulk deletion.
   - **Rooms** — Room-by-room comfort target ranges (temperature/humidity min/max) and cross-vendor room sync.
   - **Systems** — Unified management hub for all 9 cloud integrations, sync logs, manual device creation, and SHA-256 verified Gzip JSON backup & restore.
   - **kWh Tariffs** — **BASE**, **HP/HC**, and **EDF Tempo** (Blue/White/Red) tariff engine with HT-default editing + TTC correspondence, configurable **Contributions & Taxes** (`€/kWh` or `€/month` per tariff period), and pro-rata invoicing.
@@ -68,7 +68,7 @@ All screenshots below are captured directly from the built-in zero-config **Demo
 
 | Vendor ID (`VendorId`) | Ecosystem | Auth / Protocol | Primary Capabilities |
 | :--- | :--- | :--- | :--- |
-| `tuya` | **Tuya / Smart Life** | Access ID & Secret (HMAC Cloud API v2) | Power meters, plugs, climate sensors, contact/security sensors, shutters, automations, paginated report-logs |
+| `tuya` | **Tuya / Smart Life** | Access ID & Secret (HMAC Cloud API v2) | Power meters, plugs, climate sensors, contact/security sensors, PIR/mmWave presence detectors, shutters, automations, paginated report-logs |
 | `conso_api` | **Enedis Linky (Conso API)** | Bearer Token (`conso.boris.sh`, PRM) | Read-only J-1 daily kWh, 30m load curve, max VA power peak, unmeasured baseline with anti-ban throttling |
 | `google_home` | **Google Home / Nest** | OAuth 2.0 (Home MCP JSON-RPC or SDM API) | Thermostats, sensors, room discovery, cross-vendor linking |
 | `kasa` | **TP-Link Kasa Cloud** | Email / Password (Kasa Cloud JSON-RPC) | Smart plugs (`KP115` / `HS110`), real-time power & daily energy |
@@ -196,10 +196,10 @@ See [`.env.example`](.env.example) for the complete annotated template.
 ### Branching & CI/CD Workflow
 
 - Active development happens on the **`dev`** branch (Vercel preview deployments on `dev` are disabled via `vercel.json`).
-- Pushing to `dev` automatically runs two blocking GitHub Actions jobs:
-  - **`quality-and-build`** — `typecheck`, `lint`, `npm run test:coverage` (enforcing `>= 95%` lines threshold), `npm run build`, `npm run check:ci` (secret hygiene scan & client JS bundle budget), Playwright E2E (`npm run test:e2e`, including WCAG 2.1 AA `axe-core` & Web Vitals checks), and blocking `npm audit` (global `high/critical` + production runtime `moderate+`).
+- Pushing to `dev` automatically runs two blocking GitHub Actions jobs, each publishing a structured Markdown results-vs-thresholds summary table to `$GITHUB_STEP_SUMMARY` (`scripts/write-ci-summary.mjs`):
+  - **`quality-and-build`** — `typecheck`, `lint`, `npm run test:coverage` (enforcing `>= 95%` lines / `>= 90%` statements & functions / `>= 75%` branches thresholds from `vitest.config.mts`), `npm run build`, `npm run check:ci` (secret hygiene scan & client JS bundle budget), Playwright E2E (`npm run test:e2e`, including WCAG 2.1 AA `axe-core` & Web Vitals checks), and blocking `npm audit` (global `high/critical` + production runtime `moderate+`).
   - **`postgres-integration`** — boots a real `postgres:16-alpine` service, runs Vitest PostgreSQL integration tests (`tests/postgres-integration.test.ts`), builds the production bundle, and runs Playwright `postgres-live` E2E (`npm run test:e2e:postgres`: room/device CRUD + live backup export, preview, and merge restore).
-- When all checks pass on `dev`, `promote-to-main` automatically merges `dev` into `main` (triggering the production deployment on **Vercel**) and publishes the dynamic coverage JSON badge to the orphan **`badges`** branch.
+- When all checks pass on `dev`, `promote-to-main` automatically merges `dev` into `main` (triggering the production deployment on **Vercel**) and publishes the dynamic coverage JSON badge to the orphan **`badges`** branch (with its own `vercel.json` disabling Vercel deployments).
 
 ---
 

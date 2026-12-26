@@ -1,3 +1,4 @@
+import { extractMotionPresenceSummary } from '@/lib/motion-utils';
 import { extractDaikinSummary } from '@/lib/vendors/daikin-display';
 import { extractHomeConnectSummary } from '@/lib/vendors/home-connect-display';
 import { extractSomfyDisplaySummary } from '@/lib/vendors/somfy-display';
@@ -114,6 +115,18 @@ export const VENDOR_DISPLAY_EXTRACTORS: Partial<Record<VendorId, VendorDisplayEx
       isAlert: mi.isAlert,
     };
   },
+  tuya: (device, locale = 'fr') => {
+    const motion = extractMotionPresenceSummary(device, locale);
+    if (!motion) return null;
+    return {
+      vendor: 'tuya',
+      badgeText: motion.compactText,
+      tone: motion.stateTone,
+      detailLine: motion.kindLabel,
+      searchableText: motion.searchableText,
+      isAlert: motion.tamperAlert,
+    };
+  },
 };
 
 const DISPLAY_EXTRACT_ORDER: readonly VendorId[] = [
@@ -122,6 +135,7 @@ const DISPLAY_EXTRACT_ORDER: readonly VendorId[] = [
   'xsense',
   'xiaomi',
   'somfy',
+  'tuya',
 ];
 
 /**

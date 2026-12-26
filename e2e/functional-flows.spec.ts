@@ -136,4 +136,45 @@ test.describe('Full Functional E2E Flows (Demo Mode)', () => {
     await deleteBtn.click();
     await expect(page.locator('table').getByText('E2E Test Sensor')).toHaveCount(0);
   });
+
+  test('displays Tuya motion/presence detectors, blue active nav badge, Security activity chart, and Devices category filter', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const nav = page.getByRole('navigation', { name: 'Main navigation' });
+
+    // Blue active badge on Security & Sensors for active demo mmWave radar
+    await expect(
+      nav.getByRole('button', { name: /Security & Sensors/ }).locator('[data-badge-tone="sky"]')
+    ).toBeVisible();
+
+    // Compact Overview Motion & Presence summary strip
+    await expect(page.getByText('Motion & Presence', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Open Security' }).click();
+
+    // Security & Sensors filter + enriched cards + Recharts activity chart
+    await page.getByRole('button', { name: 'Motion / Presence (2)' }).click();
+    await expect(page.getByText('PIR Entrée').first()).toBeVisible();
+    await expect(page.getByText('Présence Bureau').first()).toBeVisible();
+    await expect(page.getByText(/mmWave Radar \+ PIR/).first()).toBeVisible();
+    await expect(page.getByText('Presence detected').first()).toBeVisible();
+    await expect(page.getByText('Motion & Presence Activity')).toBeVisible();
+    await expect(page.locator('svg.recharts-surface').first()).toBeVisible();
+
+    // Devices category filter for motion detectors
+    await nav.getByRole('button', { name: /Devices/ }).click();
+    await page.getByRole('button', { name: 'Motion / Presence (2)' }).click();
+    await expect(page.getByText('Radar Présence Bureau').first()).toBeVisible();
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+
+    // Reset category filter back to All
+    await page
+      .getByText('Category:', { exact: true })
+      .locator('..')
+      .getByRole('button', { name: /^All \(\d+\)$/ })
+      .click();
+    await expect(page.locator('tbody tr').nth(2)).toBeVisible();
+    const allRows = await page.locator('tbody tr').count();
+    expect(allRows).toBeGreaterThan(2);
+  });
 });
