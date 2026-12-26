@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { fetchWithTimeout } from '@/lib/http-utils';
 import { inferDeviceCategory, LIGHTING_TUYA_CATEGORIES } from '../device-utils';
+import { TUYA_MOTION_ALL_CODES } from '../motion-utils';
 import type {
   AutomationAction,
   AutomationActionCategory,
@@ -1067,6 +1068,14 @@ export function autoDetectDpConfig(
   if (contactDp) {
     dpConfig.contact = {
       code: contactDp.code,
+      scale: 1,
+    };
+  }
+
+  const motionDp = findMatchingAnyDp(rawStatus, [...TUYA_MOTION_ALL_CODES]);
+  if (motionDp) {
+    dpConfig.motion = {
+      code: motionDp.code,
       scale: 1,
     };
   }

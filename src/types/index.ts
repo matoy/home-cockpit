@@ -1,4 +1,4 @@
-export type DeviceCategory = 'power' | 'climate' | 'contact' | 'hybrid' | 'other';
+export type DeviceCategory = 'power' | 'climate' | 'contact' | 'motion' | 'hybrid' | 'other';
 
 export type VendorId =
   | 'tuya'
@@ -126,6 +126,7 @@ export interface DpConfig {
   humidity?: DpMappingField;
   battery?: DpMappingField;
   contact?: DpMappingField;
+  motion?: DpMappingField;
 }
 
 export interface RawDpStatus {

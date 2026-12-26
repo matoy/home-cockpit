@@ -10,6 +10,7 @@ const VALID_CATEGORIES = new Set<DeviceCategory>([
   'power',
   'climate',
   'contact',
+  'motion',
   'hybrid',
   'other',
 ]);

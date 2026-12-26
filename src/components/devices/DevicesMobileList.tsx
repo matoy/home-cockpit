@@ -2,6 +2,7 @@
 
 import type { MutableRefObject } from 'react';
 import { Link2, Pencil, Sliders, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { extractMotionPresenceSummary } from '@/lib/motion-utils';
 import { extractDaikinSummary } from '@/lib/vendors/daikin-display';
 import { extractHomeConnectSummary } from '@/lib/vendors/home-connect-display';
 import { VENDOR_REGISTRY } from '@/lib/vendors/registry';
@@ -268,6 +269,7 @@ export function DevicesMobileList({
                   const somfySummary = extractSomfyDisplaySummary(dev, locale);
                   const xsSummary = extractXSenseSummary(dev.lastRawStatus, locale);
                   const miSummary = extractXiaomiSummary(dev.lastRawStatus, locale);
+                  const motionSummary = extractMotionPresenceSummary(dev, locale);
                   return (
                     <div className="flex flex-wrap gap-2 font-mono text-[11px] text-slate-300">
                       {somfySummary?.cover && (
@@ -366,6 +368,20 @@ export function DevicesMobileList({
                           }
                         >
                           {miSummary.compactText}
+                        </span>
+                      )}
+                      {motionSummary && (
+                        <span
+                          title={`${motionSummary.kindLabel} · ${motionSummary.compactText}`}
+                          className={
+                            motionSummary.tamperAlert
+                              ? 'text-rose-300 font-semibold'
+                              : motionSummary.isActive
+                                ? 'text-sky-300 font-medium'
+                                : 'text-slate-400'
+                          }
+                        >
+                          {motionSummary.compactText}
                         </span>
                       )}
                     </div>

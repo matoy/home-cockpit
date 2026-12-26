@@ -2,22 +2,41 @@
 
 import { useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Battery,
   CheckCircle2,
+  Clock,
   Droplets,
   Flame,
   Home,
+  Radar,
   Radio,
   Search,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Sun,
   Thermometer,
   Wifi,
   WifiOff,
   Wind,
 } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  buildMotionActivitySeries,
+  extractMotionPresenceSummary,
+  isTuyaMotionPresenceDevice,
+  type MotionPresenceSummary,
+} from '@/lib/motion-utils';
 import { VENDOR_REGISTRY } from '@/lib/vendors/registry';
 import {
   extractXSenseSummary,
@@ -46,6 +65,7 @@ type SecurityFilter =
   | 'alerts'
   | 'smoke_co'
   | 'water_leak'
+  | 'motion'
   | 'stations'
   | 'xiaomi_home'
   | 'low_battery';
@@ -55,7 +75,9 @@ interface SecurityItem {
   room: RoomRecord | null;
   xsense: XSenseDeviceSummary | null;
   xiaomi: XiaomiDeviceSummary | null;
+  motion: MotionPresenceSummary | null;
   isAlert: boolean;
+  isMotionActive: boolean;
   isLowBattery: boolean;
 }
 
@@ -79,7 +101,13 @@ function formatTimeShort(iso: string | null, intlLocale: string): string {
 }
 
 function isSecurityOrHomeRelevant(dev: DeviceRecord): boolean {
-  if (isXSenseSecurityDevice(dev) || isXiaomiSecurityOrHomeDevice(dev)) return true;
+  if (
+    isXSenseSecurityDevice(dev) ||
+    isXiaomiSecurityOrHomeDevice(dev) ||
+    isTuyaMotionPresenceDevice(dev)
+  ) {
+    return true;
+  }
   const hay = `${dev.name} ${dev.customName ?? ''} ${dev.productName ?? ''} ${dev.tuyaCategory ?? ''}`.toLowerCase();
   return (
     hay.includes('fumee') ||
@@ -131,25 +159,47 @@ export function SecurityTab({
       if (!isSecurityOrHomeRelevant(dev)) continue;
       const xs = extractXSenseSummary(dev.lastRawStatus, locale);
       const mi = extractXiaomiSummary(dev.lastRawStatus, locale);
-      const isAlert = Boolean(xs?.isAlert || mi?.isAlert);
+      const motion = extractMotionPresenceSummary(dev, locale);
+      const isAlert = Boolean(xs?.isAlert || mi?.isAlert || motion?.tamperAlert);
+      const isMotionActive = Boolean(motion?.isActive);
       const isLowBattery = dev.lastBatteryPct !== null && dev.lastBatteryPct <= 20;
       items.push({
         device: dev,
         room: dev.roomId !== null ? roomById.get(dev.roomId) ?? null : null,
         xsense: xs,
         xiaomi: mi,
+        motion,
         isAlert,
+        isMotionActive,
         isLowBattery,
       });
     }
     return items.sort((a, b) => {
       if (a.isAlert !== b.isAlert) return a.isAlert ? -1 : 1;
+      if (a.isMotionActive !== b.isMotionActive) return a.isMotionActive ? -1 : 1;
       return (a.device.customName || a.device.name).localeCompare(
         b.device.customName || b.device.name,
         intlLocale
       );
     });
   }, [roomScopedAll, roomById, locale, intlLocale]);
+
+  const securityEvents = useMemo(
+    () => data.deviceEvents?.security ?? [],
+    [data.deviceEvents]
+  );
+
+  const lastMotionByDeviceId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const ev of securityEvents) {
+      if (ev.eventType !== 'motion_detected' && ev.eventType !== 'presence_detected') continue;
+      const prev = map.get(ev.deviceId);
+      if (!prev || ev.occurredAt > prev) {
+        map.set(ev.deviceId, ev.occurredAt);
+      }
+    }
+    return map;
+  }, [securityEvents]);
 
   const kpis = useMemo(() => {
     const total = allItems.length;
@@ -165,6 +215,8 @@ export function SecurityTab({
       (i) =>
         i.xsense?.unitType === 'waterLeakSensor' || i.xiaomi?.unitType === 'waterLeakSensor'
     ).length;
+    const motionCount = allItems.filter((i) => i.motion !== null).length;
+    const activeMotionCount = allItems.filter((i) => i.isMotionActive).length;
     const stationsAndHomeCount = allItems.filter(
       (i) =>
         i.xsense?.unitType === 'baseStation' ||
@@ -187,12 +239,28 @@ export function SecurityTab({
       activeAlerts,
       smokeCoCount,
       waterLeakCount,
+      motionCount,
+      activeMotionCount,
       stationsAndHomeCount,
       batteryCount: batteryItems.length,
       lowBatteryCount,
       avgBatteryPct,
     };
   }, [allItems]);
+
+  const motionActivitySeries = useMemo(() => {
+    const scopedEvents =
+      selectedHistoryDeviceId === 'all'
+        ? securityEvents
+        : securityEvents.filter((ev) => ev.deviceId === selectedHistoryDeviceId);
+    return buildMotionActivitySeries(
+      scopedEvents,
+      data.range,
+      data.customFrom,
+      data.customTo,
+      intlLocale
+    );
+  }, [securityEvents, selectedHistoryDeviceId, data.range, data.customFrom, data.customTo, intlLocale]);
 
   const securitySensors = useMemo(
     () =>
@@ -225,6 +293,9 @@ export function SecurityTab({
       ) {
         return false;
       }
+      if (filter === 'motion' && item.motion === null) {
+        return false;
+      }
       if (
         filter === 'stations' &&
         item.xsense?.unitType !== 'baseStation' &&
@@ -244,6 +315,7 @@ export function SecurityTab({
         item.room?.name,
         item.xsense?.searchableText,
         item.xiaomi?.searchableText,
+        item.motion?.searchableText,
         item.device.ipAddress,
         item.device.macAddress,
       ]
@@ -321,12 +393,21 @@ export function SecurityTab({
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold text-white">
-              {kpis.smokeCoCount + kpis.waterLeakCount}
+              {kpis.smokeCoCount + kpis.waterLeakCount + kpis.motionCount}
             </span>
             <span className="text-xs text-slate-400">{t('security.activeUnit')}</span>
+            {kpis.activeMotionCount > 0 && (
+              <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                {t('security.motionActiveSummary', {
+                  active: kpis.activeMotionCount,
+                  total: kpis.motionCount,
+                })}
+              </span>
+            )}
           </div>
           <p className="mt-1 text-[11px] text-slate-400">
             {t('security.detectorsSub', { smoke: kpis.smokeCoCount, leak: kpis.waterLeakCount })}
+            {kpis.motionCount > 0 ? ` · ${t('security.filterMotion', { count: kpis.motionCount })}` : ''}
           </p>
         </div>
 
@@ -363,6 +444,7 @@ export function SecurityTab({
               ['all', t('security.filterAll', { count: allItems.length })],
               ['smoke_co', t('security.filterSmokeCo', { count: kpis.smokeCoCount })],
               ['water_leak', t('security.filterWaterLeak', { count: kpis.waterLeakCount })],
+              ['motion', t('security.filterMotion', { count: kpis.motionCount })],
               ['stations', t('security.filterStations')],
               ['xiaomi_home', t('security.filterXiaomi')],
               ['low_battery', t('security.filterLowBattery', { count: kpis.lowBatteryCount })],
@@ -438,11 +520,14 @@ export function SecurityTab({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {group.items.map(({ device, xsense, xiaomi, isAlert, isLowBattery }) => {
+                {group.items.map(({ device, xsense, xiaomi, motion, isAlert, isMotionActive, isLowBattery }) => {
                   const displayName = device.customName || device.name;
                   const meta = VENDOR_REGISTRY[device.primaryVendor];
                   const rssi = xsense?.wifiRssiDbm ?? xiaomi?.wifiRssiDbm ?? null;
                   const isHistorySelected = selectedHistoryDeviceId === device.id;
+                  const lastDetectionIso =
+                    lastMotionByDeviceId.get(device.id) ??
+                    (isMotionActive ? device.lastSeenAt : null);
 
                   return (
                     <div
@@ -455,7 +540,9 @@ export function SecurityTab({
                           ? 'border-rose-500 ring-1 ring-rose-500/40 bg-slate-900/80'
                           : isAlert
                             ? 'border-rose-500/60 bg-rose-950/25 hover:border-rose-500/80'
-                            : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+                            : isMotionActive
+                              ? 'border-sky-500/50 bg-sky-950/20 hover:border-sky-500/70'
+                              : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -471,12 +558,36 @@ export function SecurityTab({
                             </h4>
                           </div>
                           <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                            {xsense?.unitTypeLabel ?? xiaomi?.unitTypeLabel ?? device.productName ?? t('security.defaultSensor')}
+                            {xsense?.unitTypeLabel ??
+                              xiaomi?.unitTypeLabel ??
+                              motion?.kindLabel ??
+                              device.productName ??
+                              t('security.defaultSensor')}
                             {device.productName ? ` · ${device.productName}` : ''}
                           </p>
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {motion && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                                motion.stateTone === 'rose'
+                                  ? ALARM_BADGE_CLASSES.rose
+                                  : motion.stateTone === 'sky'
+                                    ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                                    : ALARM_BADGE_CLASSES.slate
+                              }`}
+                            >
+                              {motion.tamperAlert ? (
+                                <AlertTriangle className="h-3 w-3" />
+                              ) : motion.kind === 'pir' ? (
+                                <Activity className="h-3 w-3" />
+                              ) : (
+                                <Radar className="h-3 w-3" />
+                              )}
+                              {motion.stateLabel}
+                            </span>
+                          )}
                           {xsense && (
                             <span
                               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
@@ -587,6 +698,41 @@ export function SecurityTab({
                             </p>
                           </div>
                         )}
+                        {motion?.illuminanceLux !== null && motion?.illuminanceLux !== undefined && (
+                          <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
+                            <span className="text-[10px] text-slate-500 flex items-center gap-1">
+                              <Sun className="h-3 w-3 text-amber-400" />
+                              {t('security.illuminanceLabel')}
+                            </span>
+                            <p className="text-sm font-semibold text-white mt-0.5">
+                              {motion.illuminanceLux} lx
+                            </p>
+                          </div>
+                        )}
+                        {motion?.targetDistanceM !== null && motion?.targetDistanceM !== undefined && (
+                          <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
+                            <span className="text-[10px] text-slate-500 flex items-center gap-1">
+                              <Radar className="h-3 w-3 text-sky-400" />
+                              {t('security.distanceLabel')}
+                            </span>
+                            <p className="text-sm font-semibold text-white mt-0.5">
+                              {motion.targetDistanceM.toFixed(motion.targetDistanceM % 1 === 0 ? 0 : 2)} m
+                            </p>
+                          </div>
+                        )}
+                        {motion && (
+                          <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
+                            <span className="text-[10px] text-slate-500 flex items-center gap-1">
+                              <Clock className="h-3 w-3 text-slate-400" />
+                              {t('security.lastDetectionLabel')}
+                            </span>
+                            <p className="text-xs font-semibold text-slate-200 mt-1 truncate">
+                              {lastDetectionIso
+                                ? formatTimeShort(lastDetectionIso, intlLocale)
+                                : t('security.noDetectionPeriod')}
+                            </p>
+                          </div>
+                        )}
                         {device.lastBatteryPct !== null && (
                           <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-2.5">
                             <span className="text-[10px] text-slate-500 flex items-center gap-1">
@@ -628,6 +774,37 @@ export function SecurityTab({
                             {t('security.robotPrefix', { state: xiaomi.vacuumState })}
                           </span>
                         )}
+                        {motion?.kind === 'hybrid_radar_pir' && (
+                          <>
+                            <span
+                              className={`rounded-lg border px-2 py-0.5 ${
+                                motion.presenceActive
+                                  ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                                  : 'border-slate-800 bg-slate-950/80 text-slate-400'
+                              }`}
+                            >
+                              {t('security.radarBadge', {
+                                state: motion.presenceActive ? t('events.valPresence') : t('events.valClear'),
+                              })}
+                            </span>
+                            <span
+                              className={`rounded-lg border px-2 py-0.5 ${
+                                motion.pirActive
+                                  ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                                  : 'border-slate-800 bg-slate-950/80 text-slate-400'
+                              }`}
+                            >
+                              {t('security.pirBadge', {
+                                state: motion.pirActive ? t('events.valMotion') : t('events.valClear'),
+                              })}
+                            </span>
+                          </>
+                        )}
+                        {motion?.sensitivity && (
+                          <span className="rounded-lg bg-slate-950/80 border border-slate-800 px-2 py-0.5">
+                            {t('security.sensitivityBadge', { value: motion.sensitivity })}
+                          </span>
+                        )}
                         {rssi !== null && (
                           <span className="rounded-lg bg-slate-950/80 border border-slate-800 px-2 py-0.5">
                             Wi-Fi {rssi} dBm
@@ -654,21 +831,89 @@ export function SecurityTab({
         </div>
       )}
 
-      {allItems.length > 0 && (
-        <DeviceEventLogPanel
-          title={t('events.securityTitle')}
-          subtitle={t('events.securitySub')}
-          events={data.deviceEvents?.security ?? []}
-          devices={allItems.map(({ device }) => ({
-            id: device.id,
-            name: device.customName || device.name,
-          }))}
-          selectedDeviceId={selectedHistoryDeviceId}
-          onSelectDeviceId={setSelectedHistoryDeviceId}
-          exportFilename={`home-cockpit-security-events-${data.range}.csv`}
-          accent="rose"
-        />
-      )}
+      {allItems.length > 0 &&
+        (kpis.motionCount > 0 ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <div className="mb-4">
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Radar className="h-4 w-4 text-sky-400" />
+                  {t('security.motionActivityTitle')}
+                </h3>
+                <p className="text-xs text-slate-400">
+                  {t('security.motionActivitySub')}
+                </p>
+              </div>
+              {motionActivitySeries.length === 0 ? (
+                <div className="h-64 flex items-center justify-center text-xs text-slate-500">
+                  {t('security.motionNoActivity')}
+                </div>
+              ) : (
+                <div className="h-72 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={motionActivitySeries}
+                      margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                      <XAxis dataKey="label" stroke="#64748b" fontSize={11} minTickGap={24} />
+                      <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#0f172a',
+                          borderColor: '#334155',
+                          borderRadius: '12px',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Bar
+                        dataKey="motionCount"
+                        name={t('security.motionSeriesPir')}
+                        fill="#38bdf8"
+                        radius={[4, 4, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="presenceCount"
+                        name={t('security.motionSeriesPresence')}
+                        fill="#6366f1"
+                        radius={[4, 4, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </div>
+
+            <DeviceEventLogPanel
+              title={t('events.securityTitle')}
+              subtitle={t('events.securitySub')}
+              events={securityEvents}
+              devices={allItems.map(({ device }) => ({
+                id: device.id,
+                name: device.customName || device.name,
+              }))}
+              selectedDeviceId={selectedHistoryDeviceId}
+              onSelectDeviceId={setSelectedHistoryDeviceId}
+              exportFilename={`home-cockpit-security-events-${data.range}.csv`}
+              accent="rose"
+              maxHeightClass="max-h-72"
+            />
+          </div>
+        ) : (
+          <DeviceEventLogPanel
+            title={t('events.securityTitle')}
+            subtitle={t('events.securitySub')}
+            events={securityEvents}
+            devices={allItems.map(({ device }) => ({
+              id: device.id,
+              name: device.customName || device.name,
+            }))}
+            selectedDeviceId={selectedHistoryDeviceId}
+            onSelectDeviceId={setSelectedHistoryDeviceId}
+            exportFilename={`home-cockpit-security-events-${data.range}.csv`}
+            accent="rose"
+          />
+        ))}
     </div>
   );
 }

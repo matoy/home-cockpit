@@ -22,11 +22,17 @@ import type { DashboardPayload, DeviceCategory, TabId } from '@/types';
 
 const CATEGORY_KEY_MAP: Record<
   DeviceCategory,
-  'devices.catPower' | 'devices.catClimate' | 'devices.catContact' | 'devices.catHybrid' | 'devices.catOther'
+  | 'devices.catPower'
+  | 'devices.catClimate'
+  | 'devices.catContact'
+  | 'devices.catMotion'
+  | 'devices.catHybrid'
+  | 'devices.catOther'
 > = {
   power: 'devices.catPower',
   climate: 'devices.catClimate',
   contact: 'devices.catContact',
+  motion: 'devices.catMotion',
   hybrid: 'devices.catHybrid',
   other: 'devices.catOther',
 };

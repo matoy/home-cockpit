@@ -18,9 +18,10 @@ import {
 } from 'lucide-react';
 import { VENDOR_IDS, VENDOR_REGISTRY } from '@/lib/vendors/registry';
 import { useI18n } from '@/components/I18nProvider';
-import type { DeviceRecord, RoomRecord, VendorId } from '@/types';
+import type { DeviceCategory, DeviceRecord, RoomRecord, VendorId } from '@/types';
 
 type DeviceSystemFilter = 'all' | VendorId | 'multi' | 'manual';
+type DeviceCategoryFilter = 'all' | DeviceCategory;
 
 interface DevicesFilterBarProps {
   filteredCount: number;
@@ -32,6 +33,9 @@ interface DevicesFilterBarProps {
   systemFilter: DeviceSystemFilter;
   onSystemFilterChange: (sys: DeviceSystemFilter) => void;
   systemCounts: Record<DeviceSystemFilter, number>;
+  categoryFilter: DeviceCategoryFilter;
+  onCategoryFilterChange: (cat: DeviceCategoryFilter) => void;
+  categoryCounts: Record<DeviceCategoryFilter, number>;
   rooms: RoomRecord[];
   roomDeviceCounts: Map<number, number>;
   unassignedCount: number;
@@ -77,6 +81,9 @@ export function DevicesFilterBar({
   systemFilter,
   onSystemFilterChange,
   systemCounts,
+  categoryFilter,
+  onCategoryFilterChange,
+  categoryCounts,
   rooms,
   roomDeviceCounts,
   unassignedCount,
@@ -278,6 +285,39 @@ export function DevicesFilterBar({
           <Pencil className="h-3 w-3" />
           {t('devices.filterManual', { count: systemCounts.manual })}
         </button>
+      </div>
+
+      {/* Barre de filtres par catégorie */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 mr-1">
+          {t('devices.categoryFilterLabel')}
+        </span>
+        {(
+          [
+            ['all', t('devices.categoryFilterAll', { count: categoryCounts.all })],
+            ['power', `${t('devices.catPower').replace(/\s*\([^)]*\)\s*$/, '')} (${categoryCounts.power})`],
+            ['climate', `${t('devices.catClimate').replace(/\s*\([^)]*\)\s*$/, '')} (${categoryCounts.climate})`],
+            ['contact', `${t('devices.catContact').replace(/\s*\([^)]*\)\s*$/, '')} (${categoryCounts.contact})`],
+            ['motion', `${t('devices.catMotion').replace(/\s*\([^)]*\)\s*$/, '')} (${categoryCounts.motion})`],
+            ['hybrid', `${t('devices.catHybrid').replace(/\s*\([^)]*\)\s*$/, '')} (${categoryCounts.hybrid})`],
+            ['other', `${t('devices.catOther').replace(/\s*\([^)]*\)\s*$/, '')} (${categoryCounts.other})`],
+          ] as Array<[DeviceCategoryFilter, string]>
+        )
+          .filter(([catKey]) => catKey === 'all' || categoryFilter === catKey || categoryCounts[catKey] > 0)
+          .map(([catKey, label]) => (
+            <button
+              key={catKey}
+              type="button"
+              onClick={() => onCategoryFilterChange(catKey)}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition border ${
+                categoryFilter === catKey
+                  ? 'border-sky-500/40 bg-sky-500/20 text-sky-200'
+                  : 'border-transparent bg-slate-800/80 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
       </div>
 
       {/* Barre de filtres par pièce */}

@@ -512,4 +512,47 @@ describe('device-events engine & cloud history parsers', () => {
     expect(tuyaSec.some((e) => e.eventType === 'security_alarm')).toBe(true);
     expect(tuyaSec.some((e) => e.eventType === 'security_cleared')).toBe(true);
   });
+
+  it('diffs Tuya PIR, mmWave presence, dual-tech HPS+PIR, and motion tamper events', () => {
+    const now = new Date('2026-12-26T12:00:00.000Z');
+    const dualDiff = diffDeviceStateEvents({
+      deviceId: 'hps_1',
+      roomId: 1,
+      vendor: 'tuya',
+      occurredAt: now,
+      previous: {
+        name: 'Radar Bureau',
+        primaryVendor: 'tuya',
+        category: 'motion',
+        tuyaCategory: 'hps',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        dpConfig: { motion: { code: 'presence_state', scale: 1 } },
+        lastRawStatus: [
+          { code: 'presence_state', value: 'none' },
+          { code: 'pir', value: 'none' },
+          { code: 'temper_alarm', value: false },
+        ],
+      },
+      current: {
+        name: 'Radar Bureau',
+        primaryVendor: 'tuya',
+        category: 'motion',
+        tuyaCategory: 'hps',
+        isOnline: true,
+        lastBatteryPct: null,
+        lastContactOpen: null,
+        dpConfig: { motion: { code: 'presence_state', scale: 1 } },
+        lastRawStatus: [
+          { code: 'presence_state', value: 'presence' },
+          { code: 'pir', value: 'pir' },
+          { code: 'temper_alarm', value: true },
+        ],
+      },
+    });
+    expect(dualDiff.some((e) => e.eventType === 'presence_detected' && e.severity === 'info')).toBe(true);
+    expect(dualDiff.some((e) => e.eventType === 'motion_detected' && e.severity === 'info')).toBe(true);
+    expect(dualDiff.some((e) => e.eventType === 'motion_tamper' && e.severity === 'critical')).toBe(true);
+  });
 });

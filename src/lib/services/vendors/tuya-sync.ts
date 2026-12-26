@@ -17,6 +17,13 @@ import {
 } from '@/lib/device-events';
 import { inferDeviceCategory, sanitizeDeviceDpConfig } from '@/lib/device-utils';
 import {
+  extractMotionPresenceSummary,
+  isPirDpCode,
+  isPresenceDpCode,
+  parseMotionDpActiveValue,
+  TUYA_MOTION_ALL_CODES,
+} from '@/lib/motion-utils';
+import {
   cleanupDefaultSeededRoomsInDb,
   ensureMissingRoomsInDb,
   ensureMissingRoomsInDemo,
@@ -86,6 +93,8 @@ const TUYA_EXTRA_EVENT_CODES = [
   'alarm_state',
 ];
 
+const TUYA_MOTION_CODE_SET = new Set<string>(TUYA_MOTION_ALL_CODES);
+
 export async function collectTuyaIntermediateEvents(params: {
   deviceId: string;
   deviceName: string;
@@ -98,10 +107,12 @@ export async function collectTuyaIntermediateEvents(params: {
   hasContact: boolean;
   hasCover: boolean;
   hasSecurity?: boolean;
+  hasMotion?: boolean;
+  motionCodes?: string[];
   now: Date;
   eventsOut?: NewDeviceEventInput[];
 }): Promise<TuyaIntermediateReading[]> {
-  if (!params.hasContact && !params.hasCover && !params.hasSecurity) return [];
+  if (!params.hasContact && !params.hasCover && !params.hasSecurity && !params.hasMotion) return [];
 
   const codes: string[] = [];
   if (params.hasContact && params.effectiveDpConfig.contact?.code) {
@@ -110,6 +121,14 @@ export async function collectTuyaIntermediateEvents(params: {
   if (params.hasCover) {
     for (const code of TUYA_COVER_EVENT_CODES) {
       if (!codes.includes(code)) codes.push(code);
+    }
+  }
+  if (params.hasMotion) {
+    if (params.effectiveDpConfig.motion?.code && !codes.includes(params.effectiveDpConfig.motion.code)) {
+      codes.push(params.effectiveDpConfig.motion.code);
+    }
+    for (const code of params.motionCodes ?? []) {
+      if (code && !codes.includes(code)) codes.push(code);
     }
   }
   for (const code of TUYA_EXTRA_EVENT_CODES) {
@@ -236,16 +255,69 @@ export async function collectTuyaIntermediateEvents(params: {
 
       for (const st of bucket.statuses) {
         const lowerCode = st.code.toLowerCase();
-        if (lowerCode === 'temper_alarm' || lowerCode === 'tamper' || lowerCode === 'tamper_alarm') {
-          const triggered =
-            st.value === true || st.value === 'true' || st.value === 1 || st.value === 'alarm';
-          if (triggered) {
+        const isMappedMotion =
+          Boolean(params.hasMotion) && st.code === params.effectiveDpConfig.motion?.code;
+        if (
+          params.hasMotion &&
+          (TUYA_MOTION_CODE_SET.has(st.code) || isMappedMotion)
+        ) {
+          let active = parseMotionDpActiveValue(st.value);
+          if (active !== null) {
+            if (isMappedMotion && (params.effectiveDpConfig.motion?.scale ?? 1) < 0) {
+              active = !active;
+            }
+            const isPresence =
+              isPresenceDpCode(st.code) ||
+              (params.tuyaCategory?.toLowerCase() === 'hps' && !isPirDpCode(st.code));
+            const eventType = isPresence
+              ? active
+                ? 'presence_detected'
+                : 'presence_cleared'
+              : active
+                ? 'motion_detected'
+                : 'motion_cleared';
+            const newValue = active ? (isPresence ? 'Présence' : 'Mouvement') : 'RAS';
             params.eventsOut.push({
               deviceId: params.deviceId,
               roomId: params.roomId ?? null,
               vendor: 'tuya',
-              domain: params.hasSecurity ? 'security' : 'contact',
-              eventType: 'contact_tamper',
+              domain: 'security',
+              eventType,
+              severity: 'info',
+              source: 'cloud_log',
+              origin: 'Tuya Cloud',
+              summary: isPresence
+                ? active
+                  ? 'Présence détectée (log Cloud)'
+                  : 'Fin de présence (log Cloud)'
+                : active
+                  ? 'Mouvement détecté (log Cloud)'
+                  : 'Fin de mouvement (log Cloud)',
+              prevValue: null,
+              newValue,
+              metadata: { code: st.code, value: st.value },
+              dedupKey: buildEventDedupKey(
+                params.deviceId,
+                `tuya_motion_${st.code}_${active ? '1' : '0'}`,
+                bucket.tsMs,
+                5,
+                st.code
+              ),
+              occurredAt,
+            });
+          }
+        }
+        if (lowerCode === 'temper_alarm' || lowerCode === 'tamper' || lowerCode === 'tamper_alarm') {
+          const triggered =
+            st.value === true || st.value === 'true' || st.value === 1 || st.value === 'alarm';
+          if (triggered) {
+            const isMotionTamper = Boolean(params.hasMotion);
+            params.eventsOut.push({
+              deviceId: params.deviceId,
+              roomId: params.roomId ?? null,
+              vendor: 'tuya',
+              domain: isMotionTamper || params.hasSecurity ? 'security' : 'contact',
+              eventType: isMotionTamper ? 'motion_tamper' : 'contact_tamper',
               severity: 'critical',
               source: 'cloud_log',
               origin: 'Tuya Cloud',
@@ -480,7 +552,7 @@ export async function syncTuyaDevices(): Promise<VendorSyncResult> {
         );
         dpConfig = detected.dpConfig;
         nextCategory = detected.category;
-      } else if (!dpConfig.contact || !dpConfig.battery) {
+      } else if (!dpConfig.contact || !dpConfig.battery || !dpConfig.motion) {
         const detected = autoDetectDpConfig(rawStatus, {}, raw.category);
         dpConfig = { ...detected.dpConfig, ...dpConfig };
         if (nextCategory === 'other' && detected.category !== 'other') {
@@ -733,6 +805,17 @@ export async function collectTuyaReadingsInDb(
       lastBatteryPct: metrics.batteryPct,
     });
     const hasCover = coverSummary !== null;
+    const motionSummary = extractMotionPresenceSummary(
+      {
+        primaryVendor: 'tuya',
+        category: (dev.category as DeviceCategory) || 'other',
+        tuyaCategory: dev.tuyaCategory,
+        dpConfig: effectiveDpConfig,
+        lastRawStatus: rawStatus,
+      },
+      'fr'
+    );
+    const hasMotion = motionSummary !== null;
     const currentSnapshot = {
       name: dev.name,
       primaryVendor: 'tuya' as const,
@@ -774,7 +857,8 @@ export async function collectTuyaReadingsInDb(
         Boolean(effectiveDpConfig.contact?.code) ||
         dev.category === 'contact' ||
         hasCover ||
-        hasSecurity)
+        hasSecurity ||
+        hasMotion)
     ) {
       const intermediateEvents = await collectTuyaIntermediateEvents({
         deviceId: dev.id,
@@ -788,6 +872,8 @@ export async function collectTuyaReadingsInDb(
         hasContact: hasContact || Boolean(effectiveDpConfig.contact?.code) || dev.category === 'contact',
         hasCover,
         hasSecurity,
+        hasMotion,
+        motionCodes: motionSummary?.matchedDpCodes ?? [],
         now,
         eventsOut: eventsToInsert,
       });
@@ -812,7 +898,11 @@ export async function collectTuyaReadingsInDb(
     if (!hasPower && !hasClimate && !hasContact && !hasCover) {
       await db
         .update(devices)
-        .set({ lastRawStatus: rawStatus, lastSeenAt: now })
+        .set({
+          lastRawStatus: rawStatus,
+          lastSeenAt: now,
+          ...(metrics.batteryPct !== null ? { lastBatteryPct: metrics.batteryPct } : {}),
+        })
         .where(eq(devices.id, dev.id));
       updatedCount++;
       continue;

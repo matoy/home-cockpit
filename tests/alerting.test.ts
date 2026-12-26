@@ -272,4 +272,75 @@ describe('outbound alerting engine', () => {
 
     await client.close();
   }, 30_000);
+
+  it('never alerts on normal motion/presence, only on tamper', () => {
+    const now = new Date('2026-12-26T12:00:00.000Z');
+    const candidates = evaluateAlertCandidates({
+      devices: [
+        {
+          id: 'pir_normal',
+          name: 'PIR Salon',
+          customName: null,
+          primaryVendor: 'tuya',
+          systems: ['tuya'],
+          roomId: 1,
+          category: 'motion',
+          tuyaCategory: 'pir',
+          productName: 'PIR',
+          ipAddress: null,
+          macAddress: null,
+          isOnline: true,
+          isMonitored: true,
+          excludeFromTotals: false,
+          energyMode: 'hybrid',
+          dpConfig: { motion: { code: 'pir', scale: 1 } },
+          lastRawStatus: [{ code: 'pir', value: 'pir' }],
+          lastSeenAt: now.toISOString(),
+          lastPowerW: null,
+          lastVoltageV: null,
+          lastAddEleKwh: null,
+          lastTempC: null,
+          lastHumidityPct: null,
+          lastBatteryPct: 90,
+          lastContactOpen: null,
+        },
+        {
+          id: 'hps_tamper',
+          name: 'Radar Bureau',
+          customName: null,
+          primaryVendor: 'tuya',
+          systems: ['tuya'],
+          roomId: 2,
+          category: 'motion',
+          tuyaCategory: 'hps',
+          productName: 'HPS',
+          ipAddress: null,
+          macAddress: null,
+          isOnline: true,
+          isMonitored: true,
+          excludeFromTotals: false,
+          energyMode: 'hybrid',
+          dpConfig: { motion: { code: 'presence_state', scale: 1 } },
+          lastRawStatus: [
+            { code: 'presence_state', value: 'presence' },
+            { code: 'tamper', value: true },
+          ],
+          lastSeenAt: now.toISOString(),
+          lastPowerW: null,
+          lastVoltageV: null,
+          lastAddEleKwh: null,
+          lastTempC: null,
+          lastHumidityPct: null,
+          lastBatteryPct: null,
+          lastContactOpen: null,
+        },
+      ],
+      vendors: [],
+      now,
+      lowBatteryPct: 15,
+      powerPeakW: null,
+    });
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({ dedupKey: 'tamper:hps_tamper', severity: 'critical' });
+  });
 });

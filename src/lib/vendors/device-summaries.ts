@@ -1,3 +1,4 @@
+import { extractMotionPresenceSummary } from '@/lib/motion-utils';
 import { extractDaikinSummary } from './daikin-display';
 import { extractHomeConnectSummary } from './home-connect-display';
 import { extractSomfyDisplaySummary } from './somfy-display';
@@ -12,6 +13,7 @@ export interface DeviceVendorSummaries {
   somfySummary: ReturnType<typeof extractSomfyDisplaySummary>;
   xsSummary: ReturnType<typeof extractXSenseSummary>;
   miSummary: ReturnType<typeof extractXiaomiSummary>;
+  motionSummary: ReturnType<typeof extractMotionPresenceSummary>;
 }
 
 export function buildDeviceVendorSummaryMap(
@@ -26,6 +28,7 @@ export function buildDeviceVendorSummaryMap(
       somfySummary: extractSomfyDisplaySummary(dev, locale),
       xsSummary: extractXSenseSummary(dev.lastRawStatus, locale),
       miSummary: extractXiaomiSummary(dev.lastRawStatus, locale),
+      motionSummary: extractMotionPresenceSummary(dev, locale),
     });
   }
   return map;

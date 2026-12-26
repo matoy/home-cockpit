@@ -637,4 +637,29 @@ describe('tuya-client', () => {
     const autos = await fetchTuyaAutomations();
     expect(autos.automations).toEqual([]);
   });
+
+  it('auto-detects Tuya PIR, HPS mmWave, and dual-tech HPS+PIR prioritizing presence over PIR', () => {
+    const pir = autoDetectDpConfig(
+      [
+        { code: 'pir', value: 'none' },
+        { code: 'battery_percentage', value: 85 },
+      ],
+      {},
+      'pir'
+    );
+    expect(pir.dpConfig.motion).toEqual({ code: 'pir', scale: 1 });
+    expect(pir.category).toBe('motion');
+
+    const dualHps = autoDetectDpConfig(
+      [
+        { code: 'pir', value: 'pir' },
+        { code: 'presence_state', value: 'presence' },
+        { code: 'target_dis_closest', value: 180 },
+      ],
+      {},
+      'hps'
+    );
+    expect(dualHps.dpConfig.motion).toEqual({ code: 'presence_state', scale: 1 });
+    expect(dualHps.category).toBe('motion');
+  });
 });

@@ -564,4 +564,41 @@ describe('computeNavTabBadges', () => {
       warning: 1,
     });
   });
+
+  it('tracks active motion/presence in blue, low-battery/offline in amber, and tamper in rose on security badge', () => {
+    const payload = makePayload({
+      devices: [
+        makeDevice({
+          id: 'pir_active',
+          name: 'PIR Entrée',
+          primaryVendor: 'tuya',
+          systems: ['tuya'],
+          category: 'motion',
+          tuyaCategory: 'pir',
+          lastBatteryPct: 12,
+          dpConfig: { motion: { code: 'pir', scale: 1 } },
+          lastRawStatus: [{ code: 'pir', value: 'pir' }],
+        }),
+        makeDevice({
+          id: 'hps_tamper_off',
+          name: 'Radar Bureau',
+          primaryVendor: 'tuya',
+          systems: ['tuya'],
+          category: 'motion',
+          tuyaCategory: 'hps',
+          isOnline: false,
+          dpConfig: { motion: { code: 'presence_state', scale: 1 } },
+          lastRawStatus: [
+            { code: 'presence_state', value: 'presence' },
+            { code: 'temper_alarm', value: 'alarm' },
+          ],
+        }),
+      ],
+    });
+    expect(computeNavTabBadges(payload, 'fr').badges.security).toEqual({
+      active: 2,
+      warning: 2,
+      critical: 1,
+    });
+  });
 });

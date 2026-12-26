@@ -49,6 +49,7 @@ export function DpInspectorModal({
     { key: 'humidity', label: t('devices.dpFieldHumidity') },
     { key: 'battery', label: t('devices.dpFieldBattery') },
     { key: 'contact', label: t('devices.dpFieldContact') },
+    { key: 'motion', label: t('devices.dpFieldMotion') },
   ] as const;
 
   return (
@@ -111,7 +112,7 @@ export function DpInspectorModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           {dpFields.map(({ key, label }) => {
             const current = dpDraft[key] ?? { code: '', scale: 1 };
-            const isContact = key === 'contact';
+            const isBinary = key === 'contact' || key === 'motion';
             return (
               <div
                 key={key}
@@ -121,7 +122,13 @@ export function DpInspectorModal({
                 <div className="flex gap-2">
                   <input
                     type="text"
-                    placeholder={isContact ? 'ex: doorcontact_state' : t('devices.dpCodePlaceholder')}
+                    placeholder={
+                      key === 'contact'
+                        ? 'ex: doorcontact_state'
+                        : key === 'motion'
+                          ? 'ex: presence_state, pir'
+                          : t('devices.dpCodePlaceholder')
+                    }
                     value={current.code}
                     onChange={(e) => {
                       const code = e.target.value.trim();
@@ -142,7 +149,7 @@ export function DpInspectorModal({
                     }
                     className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200"
                   >
-                    {isContact ? (
+                    {isBinary ? (
                       <>
                         <option value={1}>{t('devices.dpContactNormal')}</option>
                         <option value={-1}>{t('devices.dpContactInverted')}</option>

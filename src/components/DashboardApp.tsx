@@ -559,7 +559,7 @@ export function DashboardApp({
     tabId: TabId,
     labels: Partial<{
       count: 'nav.badge.devicesCount' | 'nav.badge.roomsCount' | 'nav.badge.systemsCount' | 'nav.badge.automationsCount';
-      active: 'nav.badge.hvacActive';
+      active: 'nav.badge.hvacActive' | 'nav.badge.securityActive';
       warning:
         | 'nav.badge.healthWarning'
         | 'nav.badge.climateWarning'
@@ -678,6 +678,7 @@ export function DashboardApp({
           label: t('nav.security'),
           icon: ShieldAlert,
           badges: makeTabBadges('security', {
+            active: 'nav.badge.securityActive',
             warning: 'nav.badge.securityWarning',
             critical: 'nav.badge.securityCritical',
           }),

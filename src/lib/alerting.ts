@@ -3,6 +3,7 @@ import type { AppDatabase } from '@/db';
 import { alertEvents, devices, vendorConnections } from '@/db/schema';
 import { getDemoState } from '@/lib/demo-store';
 import { isBenignVendorNotice } from '@/lib/home-health';
+import { extractMotionPresenceSummary, isTuyaMotionPresenceDevice } from '@/lib/motion-utils';
 import { mapDbDevice } from '@/lib/services/shared';
 import { VENDOR_REGISTRY } from '@/lib/vendors/registry';
 import { extractXiaomiSummary, isXiaomiSecurityOrHomeDevice } from '@/lib/vendors/xiaomi-display';
@@ -125,6 +126,16 @@ export function evaluateAlertCandidates(params: {
           severity: 'critical',
           title: `Alerte sécurité : ${name}`,
           message: `${name} signale : ${label}`,
+        });
+      }
+    } else if (isTuyaMotionPresenceDevice(d)) {
+      const motion = extractMotionPresenceSummary(d, 'fr');
+      if (motion?.tamperAlert) {
+        candidates.push({
+          dedupKey: `tamper:${d.id}`,
+          severity: 'critical',
+          title: `Alerte sabotage : ${name}`,
+          message: `${name} signale une alerte arrachement / sabotage`,
         });
       }
     }

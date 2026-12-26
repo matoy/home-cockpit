@@ -12,6 +12,7 @@ import {
   Cpu,
   Wifi,
   WifiOff,
+  Radar,
 } from 'lucide-react';
 import { hasValidHumidityMeasurement, hasValidTempMeasurement } from '@/lib/device-utils';
 import { useI18n } from '@/components/I18nProvider';
@@ -41,6 +42,27 @@ export function OverviewTab({ data, onSelectRoom, onNavigateTab }: OverviewTabPr
     () => buildDeviceVendorSummaryMap(data.devices, locale),
     [data.devices, locale]
   );
+  const motionOverview = useMemo(() => {
+    const activeNames: string[] = [];
+    let total = 0;
+    for (const dev of data.devices) {
+      if (data.selectedSystem !== 'all' && !dev.systems.includes(data.selectedSystem)) continue;
+      if (data.selectedRoomId !== 'all') {
+        if (data.selectedRoomId === 'unassigned') {
+          if (dev.roomId !== null) continue;
+        } else if (String(dev.roomId) !== data.selectedRoomId) {
+          continue;
+        }
+      }
+      const m = deviceSummariesById.get(dev.id)?.motionSummary;
+      if (!m) continue;
+      total += 1;
+      if (m.isActive) {
+        activeNames.push(dev.customName || dev.name);
+      }
+    }
+    return { total, activeCount: activeNames.length, activeNames };
+  }, [data.devices, data.selectedSystem, data.selectedRoomId, deviceSummariesById]);
   const rangeLabel =
     range === 'custom' && customFrom && customTo
       ? `${new Date(customFrom).toLocaleDateString(intlLocale, { day: '2-digit', month: '2-digit' })} → ${new Date(customTo).toLocaleDateString(intlLocale, { day: '2-digit', month: '2-digit' })}`
@@ -350,6 +372,7 @@ export function OverviewTab({ data, onSelectRoom, onNavigateTab }: OverviewTabPr
                         const somfySummary = summaries?.somfySummary ?? null;
                         const xsSummary = summaries?.xsSummary ?? null;
                         const miSummary = summaries?.miSummary ?? null;
+                        const motionSummary = summaries?.motionSummary ?? null;
                         return (
                           <div
                             key={dev.id}
@@ -493,6 +516,20 @@ export function OverviewTab({ data, onSelectRoom, onNavigateTab }: OverviewTabPr
                                         : miSummary.vacuumState}
                                   </span>
                                 )}
+                              {motionSummary && (
+                                <span
+                                  title={`${motionSummary.kindLabel} · ${motionSummary.compactText}`}
+                                  className={
+                                    motionSummary.tamperAlert
+                                      ? 'text-rose-300 font-semibold'
+                                      : motionSummary.isActive
+                                        ? 'text-sky-300 font-medium'
+                                        : 'text-slate-400'
+                                  }
+                                >
+                                  {motionSummary.stateLabel}
+                                </span>
+                              )}
                             </div>
                           </div>
                         );
@@ -505,6 +542,44 @@ export function OverviewTab({ data, onSelectRoom, onNavigateTab }: OverviewTabPr
           </div>
         )}
       </div>
+
+      {/* Synthèse discrète Mouvement & Présence si capteurs présents */}
+      {motionOverview.total > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 px-4 py-3 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`rounded-lg p-1.5 shrink-0 ${
+                motionOverview.activeCount > 0
+                  ? 'bg-sky-500/15 text-sky-400'
+                  : 'bg-slate-800 text-slate-400'
+              }`}
+            >
+              <Radar className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-medium text-slate-200">
+                {t('overview.motionSummaryTitle')}
+              </div>
+              <div className="text-[11px] text-slate-400 truncate">
+                {motionOverview.activeCount > 0
+                  ? t('overview.motionSummaryActive', {
+                      active: motionOverview.activeCount,
+                      total: motionOverview.total,
+                      names: motionOverview.activeNames.join(', '),
+                    })
+                  : t('overview.motionSummaryIdle', { total: motionOverview.total })}
+              </div>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            onClick={() => onNavigateTab('security')}
+            className="border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700 shrink-0"
+          >
+            {t('overview.openSecurityBtn')}
+          </Button>
+        </div>
+      )}
 
       {/* Appareils non assignés si présents */}
       {data.devices.some((d) => d.roomId === null) && (

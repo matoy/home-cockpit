@@ -183,6 +183,7 @@ export function ManualDeviceModal({
               <option value="power">{t('devices.catPower')}</option>
               <option value="climate">{t('devices.catClimate')}</option>
               <option value="contact">{t('devices.catContact')}</option>
+              <option value="motion">{t('devices.catMotion')}</option>
               <option value="hybrid">{t('devices.catHybrid')}</option>
             </select>
           </div>

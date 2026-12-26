@@ -154,7 +154,13 @@ export function computeBackupDataSha256(data: unknown): string {
 }
 
 export function sanitizeCategory(raw: unknown): DeviceCategory {
-  if (raw === 'power' || raw === 'climate' || raw === 'contact' || raw === 'hybrid') {
+  if (
+    raw === 'power' ||
+    raw === 'climate' ||
+    raw === 'contact' ||
+    raw === 'motion' ||
+    raw === 'hybrid'
+  ) {
     return raw;
   }
   return 'other';

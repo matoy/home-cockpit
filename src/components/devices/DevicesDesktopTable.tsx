@@ -161,6 +161,7 @@ export function DevicesDesktopTable({
               const dkSummary = summaries?.dkSummary ?? null;
               const xsSummary = summaries?.xsSummary ?? null;
               const miSummary = summaries?.miSummary ?? null;
+              const motionSummary = summaries?.motionSummary ?? null;
 
               return (
                 <tr
@@ -416,6 +417,20 @@ export function DevicesDesktopTable({
                           }
                         >
                           {miSummary.compactText}
+                        </span>
+                      )}
+                      {motionSummary && (
+                        <span
+                          title={`${motionSummary.kindLabel} · ${motionSummary.compactText}`}
+                          className={
+                            motionSummary.tamperAlert
+                              ? 'text-rose-300 font-semibold'
+                              : motionSummary.isActive
+                                ? 'text-sky-300 font-medium'
+                                : 'text-slate-400'
+                          }
+                        >
+                          {motionSummary.compactText}
                         </span>
                       )}
                     </div>

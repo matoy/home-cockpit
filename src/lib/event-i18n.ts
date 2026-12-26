@@ -26,6 +26,11 @@ const EVENT_TYPE_SUMMARY_KEYS: Record<string, TranslationKey> = {
   security_co_level: 'events.type.security_co_level',
   security_mode: 'events.type.security_mode',
   security_test: 'events.type.security_test',
+  motion_detected: 'events.type.motion_detected',
+  motion_cleared: 'events.type.motion_cleared',
+  presence_detected: 'events.type.presence_detected',
+  presence_cleared: 'events.type.presence_cleared',
+  motion_tamper: 'events.type.motion_tamper',
   device_offline: 'events.type.device_offline',
   device_online: 'events.type.device_online',
   low_battery: 'events.type.low_battery',
@@ -46,6 +51,9 @@ function localizeDiscreteValue(raw: string | null, t: EventTranslateFn): string 
   if (lower === 'sabotage') return t('events.valTamper');
   if (lower === 'aucun') return t('events.valNone');
   if (lower === 'test ok') return t('events.valTestOk');
+  if (lower === 'présence') return t('events.valPresence');
+  if (lower === 'mouvement') return t('events.valMotion');
+  if (lower === 'ras') return t('events.valClear');
   return trimmed;
 }
 
@@ -71,7 +79,17 @@ export function formatLocalizedDeviceEvent(
     // Cloud free-text commands/logs stay descriptive if they carry richer details (e.g. Somfy command)
     if (ev.eventType === 'cover_command' && ev.summary) {
       summary = newLoc ? `${t(typeKey)} (${newLoc})` : ev.summary;
-    } else if (newLoc && ev.eventType !== 'contact_open' && ev.eventType !== 'contact_closed' && ev.eventType !== 'device_online' && ev.eventType !== 'device_offline') {
+    } else if (
+      newLoc &&
+      ev.eventType !== 'contact_open' &&
+      ev.eventType !== 'contact_closed' &&
+      ev.eventType !== 'device_online' &&
+      ev.eventType !== 'device_offline' &&
+      ev.eventType !== 'motion_detected' &&
+      ev.eventType !== 'motion_cleared' &&
+      ev.eventType !== 'presence_detected' &&
+      ev.eventType !== 'presence_cleared'
+    ) {
       summary = `${t(typeKey)} · ${newLoc}`;
     } else {
       summary = t(typeKey);

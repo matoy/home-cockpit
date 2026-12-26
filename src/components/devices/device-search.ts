@@ -1,3 +1,4 @@
+import { extractMotionPresenceSummary } from '@/lib/motion-utils';
 import { extractDaikinSummary } from '@/lib/vendors/daikin-display';
 import { extractHomeConnectSummary } from '@/lib/vendors/home-connect-display';
 import { VENDOR_REGISTRY } from '@/lib/vendors/registry';
@@ -18,6 +19,7 @@ export function buildDeviceSearchHaystack(
   const somfySummary = extractSomfyDisplaySummary(dev, locale);
   const xsSummary = extractXSenseSummary(dev.lastRawStatus, locale);
   const miSummary = extractXiaomiSummary(dev.lastRawStatus, locale);
+  const motionSummary = extractMotionPresenceSummary(dev, locale);
   const parts: Array<string | number | null | undefined> = [
     dev.id,
     dev.id.startsWith('manual_') ? 'manuel manual' : null,
@@ -51,6 +53,7 @@ export function buildDeviceSearchHaystack(
     dkSummary?.searchableText,
     xsSummary?.searchableText,
     miSummary?.searchableText,
+    motionSummary?.searchableText,
     somfySummary?.protocol,
     somfySummary?.gatewayId,
     somfySummary?.cover?.kindLabel,

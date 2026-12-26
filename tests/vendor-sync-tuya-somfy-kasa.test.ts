@@ -114,6 +114,7 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
       { id: 'tuya_door', name: 'Porte Entrée', category: 'mcs', online: true },
       { id: 'tuya_cover', name: 'Volet Salon', category: 'cl', online: true },
       { id: 'tuya_smoke', name: 'Fumée Couloir', category: 'ywbj', online: true },
+      { id: 'tuya_hps', name: 'Radar Bureau', category: 'hps', online: true },
     ]);
     vi.mocked(tuyaClient.fetchBatchStatuses).mockResolvedValue(
       new Map([
@@ -121,6 +122,7 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
         ['tuya_door', [{ code: 'doorcontact_state', value: false }, { code: 'battery_percentage', value: 80 }]],
         ['tuya_cover', [{ code: 'percent_state', value: 20 }]],
         ['tuya_smoke', [{ code: 'smoke_sensor_status', value: 'normal' }]],
+        ['tuya_hps', [{ code: 'presence_state', value: 'none' }, { code: 'pir', value: 'none' }, { code: 'battery_percentage', value: 90 }]],
       ])
     );
     vi.mocked(tuyaClient.fetchTuyaRoomMapping).mockResolvedValue({
@@ -154,7 +156,7 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
 
     const firstSync = await syncTuyaDevices();
     expect(firstSync.mode).toBe('live');
-    expect(firstSync.newCount).toBe(4);
+    expect(firstSync.newCount).toBe(5);
     expect((await ctx.db.select().from(automations)).length).toBe(1);
 
     // Second sync exercises update path + existing device backfill
@@ -175,6 +177,7 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
         ['tuya_door', [{ code: 'doorcontact_state', value: true }, { code: 'battery_percentage', value: 15 }]],
         ['tuya_cover', [{ code: 'percent_state', value: 100 }]],
         ['tuya_smoke', [{ code: 'smoke_sensor_status', value: 'alarm' }]],
+        ['tuya_hps', [{ code: 'presence_state', value: 'presence' }, { code: 'pir', value: 'pir' }, { code: 'battery_percentage', value: 75 }]],
       ])
     );
     vi.mocked(tuyaClient.fetchTuyaDeviceReportLogs).mockResolvedValue([
@@ -183,6 +186,8 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
       { code: 'percent_state', value: 50, eventTimeMs: earlier.getTime() + 120_000 },
       { code: 'smoke_sensor_status', value: 'alarm', eventTimeMs: earlier.getTime() + 180_000 },
       { code: 'battery_percentage', value: 9, eventTimeMs: earlier.getTime() + 180_000 },
+      { code: 'presence_state', value: 'presence', eventTimeMs: earlier.getTime() + 200_000 },
+      { code: 'pir', value: 'pir', eventTimeMs: earlier.getTime() + 210_000 },
     ]);
     vi.mocked(tuyaClient.fetchTuyaDeviceLogs).mockResolvedValue([]);
 
@@ -193,9 +198,13 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
     const freshDevs = await ctx.db.select().from(devices);
 
     const coll = await collectTuyaReadingsInDb(ctx.db, freshDevs, now, now.getTime() + 30_000);
-    expect(coll.updatedCount).toBe(4);
+    expect(coll.updatedCount).toBe(5);
     expect(coll.readingsInserted).toBeGreaterThanOrEqual(3);
-    expect((await ctx.db.select().from(deviceEvents)).length).toBeGreaterThan(0);
+    const persistedEvents = await ctx.db.select().from(deviceEvents);
+    expect(persistedEvents.some((e) => e.eventType === 'presence_detected')).toBe(true);
+    expect(persistedEvents.some((e) => e.eventType === 'motion_detected')).toBe(true);
+    const [hpsRow] = await ctx.db.select().from(devices).where(eq(devices.id, 'tuya_hps'));
+    expect(hpsRow?.lastBatteryPct).toBe(75);
 
     // Room sync + reassign when roomId is null + error catch
     const roomSync = await syncRoomsFromTuya();

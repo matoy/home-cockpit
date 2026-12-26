@@ -6,6 +6,7 @@ import {
   type HomeHealthReport,
 } from '@/lib/home-health';
 import type { AppLocale } from '@/lib/i18n/types';
+import { extractMotionPresenceSummary } from '@/lib/motion-utils';
 import { extractDaikinSummary, isDaikinHvacDevice } from '@/lib/vendors/daikin-display';
 import { extractXiaomiSummary, isXiaomiSecurityOrHomeDevice } from '@/lib/vendors/xiaomi-display';
 import { extractXSenseSummary, isXSenseSecurityDevice } from '@/lib/vendors/xsense-display';
@@ -62,6 +63,7 @@ export function computeNavTabBadges(
   let coversCritical = 0;
   let hvacActive = 0;
   let hvacOfflineWarning = 0;
+  let securityActive = 0;
   let securityWarning = 0;
   let securityCritical = 0;
 
@@ -107,6 +109,19 @@ export function computeNavTabBadges(
       }
       if ((!d.isOnline && !d.ignoreOfflineAlert) || (xs?.alarmTone === 'amber' && !xs.isAlert)) {
         securityWarning++;
+      }
+    } else {
+      const motion = extractMotionPresenceSummary(d, locale);
+      if (motion) {
+        if (motion.isActive) {
+          securityActive++;
+        }
+        if (motion.tamperAlert) {
+          securityCritical++;
+        }
+        if (lowBatt || (!d.isOnline && !d.ignoreOfflineAlert)) {
+          securityWarning++;
+        }
       }
     }
   }
@@ -159,6 +174,7 @@ export function computeNavTabBadges(
       warning: positiveOrUndef(hvacWarning),
     },
     security: {
+      active: positiveOrUndef(securityActive),
       warning: positiveOrUndef(securityWarning),
       critical: positiveOrUndef(securityCritical),
     },

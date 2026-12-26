@@ -100,6 +100,7 @@ export function DevicesRoomsTab({
   const [systemFilter, setSystemFilter] = useState<SystemFilter | 'multi' | 'manual'>(
     data.selectedSystem ?? 'all'
   );
+  const [categoryFilter, setCategoryFilter] = useState<'all' | DeviceCategory>('all');
   const [roomFilter, setRoomFilter] = useState<string>(initialRoomFilter ?? 'all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -297,7 +298,8 @@ export function DevicesRoomsTab({
     [data.duplicateCandidates, dismissedDuplicates]
   );
 
-  const { systemCounts, unassignedCount, roomDeviceCounts, filteredDevices } = useMemo(() => {
+  const { systemCounts, categoryCounts, unassignedCount, roomDeviceCounts, filteredDevices } =
+    useMemo(() => {
     const sysCounts: Record<'all' | VendorId | 'multi' | 'manual', number> = {
       all: data.devices.length,
       tuya: 0,
@@ -313,6 +315,16 @@ export function DevicesRoomsTab({
       manual: 0,
     };
 
+    const catCounts: Record<'all' | DeviceCategory, number> = {
+      all: 0,
+      power: 0,
+      climate: 0,
+      contact: 0,
+      motion: 0,
+      hybrid: 0,
+      other: 0,
+    };
+
     const roomNameById = new Map<number, string>(data.rooms.map((r) => [r.id, r.name]));
     const searchTokens = normalizeSearchText(searchQuery).trim().split(/\s+/).filter(Boolean);
 
@@ -322,6 +334,9 @@ export function DevicesRoomsTab({
       if (systemFilter === 'manual') return dev.id.startsWith('manual_');
       return dev.systems.includes(systemFilter);
     };
+
+    const matchesCategory = (dev: DeviceRecord): boolean =>
+      categoryFilter === 'all' || dev.category === categoryFilter;
 
     const matchesSearch = (dev: DeviceRecord): boolean => {
       if (searchTokens.length === 0) return true;
@@ -350,6 +365,11 @@ export function DevicesRoomsTab({
 
       if (!matchesSystem(dev) || !matchesSearch(dev)) continue;
 
+      catCounts.all += 1;
+      catCounts[dev.category] = (catCounts[dev.category] ?? 0) + 1;
+
+      if (!matchesCategory(dev)) continue;
+
       if (dev.roomId === null) {
         unassigned += 1;
       } else {
@@ -358,7 +378,7 @@ export function DevicesRoomsTab({
     }
 
     const filtered = data.devices.filter((dev) => {
-      if (!matchesSystem(dev) || !matchesSearch(dev)) return false;
+      if (!matchesSystem(dev) || !matchesCategory(dev) || !matchesSearch(dev)) return false;
       if (roomFilter === 'all') return true;
       if (roomFilter === 'unassigned') return dev.roomId === null;
       return String(dev.roomId) === roomFilter;
@@ -366,11 +386,12 @@ export function DevicesRoomsTab({
 
     return {
       systemCounts: sysCounts,
+      categoryCounts: catCounts,
       unassignedCount: unassigned,
       roomDeviceCounts: counts,
       filteredDevices: filtered,
     };
-  }, [data.devices, data.rooms, roomFilter, systemFilter, searchQuery, locale]);
+  }, [data.devices, data.rooms, roomFilter, systemFilter, categoryFilter, searchQuery, locale]);
 
   const selectedDeviceIds = useMemo(() => {
     const validIds = new Set(data.devices.map((d) => d.id));
@@ -771,6 +792,9 @@ export function DevicesRoomsTab({
           systemFilter={systemFilter}
           onSystemFilterChange={setSystemFilter}
           systemCounts={systemCounts}
+          categoryFilter={categoryFilter}
+          onCategoryFilterChange={setCategoryFilter}
+          categoryCounts={categoryCounts}
           rooms={data.rooms}
           roomDeviceCounts={roomDeviceCounts}
           unassignedCount={unassignedCount}
@@ -833,12 +857,16 @@ export function DevicesRoomsTab({
           filteredDevices={filteredDevices}
           rooms={data.rooms}
           hasActiveFilters={
-            roomFilter !== 'all' || systemFilter !== 'all' || searchQuery.trim() !== ''
+            roomFilter !== 'all' ||
+            systemFilter !== 'all' ||
+            categoryFilter !== 'all' ||
+            searchQuery.trim() !== ''
           }
           onResetFilters={() => {
             setSearchQuery('');
             setRoomFilter('all');
             setSystemFilter('all');
+            setCategoryFilter('all');
           }}
           selectAllCheckboxRef={selectAllCheckboxRef}
           allFilteredSelected={allFilteredSelected}
@@ -859,12 +887,16 @@ export function DevicesRoomsTab({
           filteredDevices={filteredDevices}
           rooms={data.rooms}
           hasActiveFilters={
-            roomFilter !== 'all' || systemFilter !== 'all' || searchQuery.trim() !== ''
+            roomFilter !== 'all' ||
+            systemFilter !== 'all' ||
+            categoryFilter !== 'all' ||
+            searchQuery.trim() !== ''
           }
           onResetFilters={() => {
             setSearchQuery('');
             setRoomFilter('all');
             setSystemFilter('all');
+            setCategoryFilter('all');
           }}
           selectedDeviceIdSet={selectedDeviceIdSet}
           bulkSaving={bulkSaving}

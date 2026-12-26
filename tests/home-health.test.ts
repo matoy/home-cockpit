@@ -425,4 +425,35 @@ describe('computeHomeHealth', () => {
     const health = computeHomeHealth(payload, 'fr');
     expect(health.offlineDevices.map((d) => d.id)).toHaveLength(3);
   });
+
+  it('ignores active motion/presence in health issues and reports tamper as critical safetyAlert', () => {
+    const payload = makePayload({
+      devices: [
+        makeDevice({
+          id: 'm_ok',
+          name: 'PIR Entrée',
+          category: 'motion',
+          tuyaCategory: 'pir',
+          dpConfig: { motion: { code: 'pir', scale: 1 } },
+          lastRawStatus: [{ code: 'pir', value: 'pir' }],
+        }),
+        makeDevice({
+          id: 'm_tamper',
+          name: 'Radar Bureau',
+          category: 'motion',
+          tuyaCategory: 'hps',
+          dpConfig: { motion: { code: 'presence_state', scale: 1 } },
+          lastRawStatus: [
+            { code: 'presence_state', value: 'presence' },
+            { code: 'temper_alarm', value: 'alarm' },
+          ],
+        }),
+      ],
+    });
+    const health = computeHomeHealth(payload, 'fr');
+    expect(health.safetyAlerts).toHaveLength(1);
+    expect(health.safetyAlerts[0].id).toBe('m_tamper');
+    expect(health.criticalCount).toBe(1);
+    expect(health.warningCount).toBe(0);
+  });
 });

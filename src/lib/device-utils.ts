@@ -12,6 +12,8 @@ export const LIGHTING_TUYA_CATEGORIES = new Set([
   'ykq',
 ]);
 
+export const MOTION_TUYA_CATEGORIES = new Set(['pir', 'hps']);
+
 function hasExplicitDpMapping(dpConfig: DpConfig | null | undefined): boolean {
   return Object.values(dpConfig ?? {}).some((v) => Boolean(v?.code));
 }
@@ -58,7 +60,11 @@ export function inferDeviceCategory(
   const hasPower = Boolean(dpConfig.power || dpConfig.addEle);
   const hasClimate = Boolean(dpConfig.temp || dpConfig.humidity);
   const hasContact = Boolean(dpConfig.contact || tuyaCategory === 'mcs');
-  const activeKinds = [hasPower, hasClimate, hasContact].filter(Boolean).length;
+  const hasMotion = Boolean(
+    dpConfig.motion ||
+      (tuyaCategory && MOTION_TUYA_CATEGORIES.has(tuyaCategory.toLowerCase()))
+  );
+  const activeKinds = [hasPower, hasClimate, hasContact, hasMotion].filter(Boolean).length;
   return activeKinds > 1
     ? 'hybrid'
     : hasPower
@@ -67,7 +73,9 @@ export function inferDeviceCategory(
         ? 'climate'
         : hasContact
           ? 'contact'
-          : 'other';
+          : hasMotion
+            ? 'motion'
+            : 'other';
 }
 
 /**

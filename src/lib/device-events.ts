@@ -1,6 +1,7 @@
 import type { AppDatabase } from '@/db';
 import { deviceEvents } from '@/db/schema';
 import { extractCoverSummary } from '@/lib/covers-utils';
+import { extractMotionPresenceSummary, isTuyaMotionPresenceDevice } from '@/lib/motion-utils';
 import { extractDaikinSummary, isDaikinHvacDevice } from '@/lib/vendors/daikin-display';
 import { extractXiaomiSummary, isXiaomiSecurityOrHomeDevice } from '@/lib/vendors/xiaomi-display';
 import { extractXSenseSummary, isXSenseSecurityDevice } from '@/lib/vendors/xsense-display';
@@ -112,6 +113,7 @@ export function resolveDeviceEventDomains(snap: DeviceStateSnapshot): DeviceEven
       primaryVendor: snap.primaryVendor,
       lastRawStatus: snap.lastRawStatus,
     }) ||
+    isTuyaMotionPresenceDevice(snap) ||
     isSecurityNamed
   ) {
     domains.push('security');
@@ -535,6 +537,94 @@ export function diffDeviceStateEvents(params: {
           summary: `Mode appareil : ${currStateLabel ?? 'Veille'}`,
           prevValue: prevStateLabel ?? 'Veille',
           newValue: currStateLabel ?? 'Veille',
+          occurredAt,
+        });
+      }
+    }
+
+    const prevMotion = extractMotionPresenceSummary(previous, 'fr');
+    const currMotion = extractMotionPresenceSummary(current, 'fr');
+    if (prevMotion && currMotion) {
+      let emittedMotionSubEvent = false;
+      if (
+        prevMotion.presenceActive !== null &&
+        currMotion.presenceActive !== null &&
+        prevMotion.presenceActive !== currMotion.presenceActive
+      ) {
+        emittedMotionSubEvent = true;
+        pushEvent(events, {
+          deviceId,
+          roomId,
+          vendor,
+          domain: 'security',
+          eventType: currMotion.presenceActive ? 'presence_detected' : 'presence_cleared',
+          severity: 'info',
+          summary: currMotion.presenceActive ? 'Présence détectée' : 'Fin de présence',
+          prevValue: prevMotion.presenceActive ? 'Présence' : 'RAS',
+          newValue: currMotion.presenceActive ? 'Présence' : 'RAS',
+          occurredAt,
+        });
+      }
+
+      if (
+        prevMotion.pirActive !== null &&
+        currMotion.pirActive !== null &&
+        prevMotion.pirActive !== currMotion.pirActive
+      ) {
+        emittedMotionSubEvent = true;
+        pushEvent(events, {
+          deviceId,
+          roomId,
+          vendor,
+          domain: 'security',
+          eventType: currMotion.pirActive ? 'motion_detected' : 'motion_cleared',
+          severity: 'info',
+          summary: currMotion.pirActive ? 'Mouvement détecté' : 'Fin de mouvement',
+          prevValue: prevMotion.pirActive ? 'Mouvement' : 'RAS',
+          newValue: currMotion.pirActive ? 'Mouvement' : 'RAS',
+          occurredAt,
+        });
+      }
+
+      if (!emittedMotionSubEvent && prevMotion.isActive !== currMotion.isActive) {
+        const isPresence = currMotion.kind !== 'pir';
+        pushEvent(events, {
+          deviceId,
+          roomId,
+          vendor,
+          domain: 'security',
+          eventType: isPresence
+            ? currMotion.isActive
+              ? 'presence_detected'
+              : 'presence_cleared'
+            : currMotion.isActive
+              ? 'motion_detected'
+              : 'motion_cleared',
+          severity: 'info',
+          summary: isPresence
+            ? currMotion.isActive
+              ? 'Présence détectée'
+              : 'Fin de présence'
+            : currMotion.isActive
+              ? 'Mouvement détecté'
+              : 'Fin de mouvement',
+          prevValue: prevMotion.isActive ? (isPresence ? 'Présence' : 'Mouvement') : 'RAS',
+          newValue: currMotion.isActive ? (isPresence ? 'Présence' : 'Mouvement') : 'RAS',
+          occurredAt,
+        });
+      }
+
+      if (!prevMotion.tamperAlert && currMotion.tamperAlert) {
+        pushEvent(events, {
+          deviceId,
+          roomId,
+          vendor,
+          domain: 'security',
+          eventType: 'motion_tamper',
+          severity: 'critical',
+          summary: 'Alerte arrachement / sabotage',
+          prevValue: 'Normal',
+          newValue: 'Sabotage',
           occurredAt,
         });
       }

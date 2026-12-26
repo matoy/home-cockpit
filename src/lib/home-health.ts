@@ -1,4 +1,5 @@
 import type { AppLocale } from '@/lib/i18n/types';
+import { extractMotionPresenceSummary } from '@/lib/motion-utils';
 import { extractDaikinSummary, isDaikinHvacDevice } from '@/lib/vendors/daikin-display';
 import { extractXiaomiSummary, isXiaomiSecurityOrHomeDevice } from '@/lib/vendors/xiaomi-display';
 import { extractXSenseSummary, isXSenseSecurityDevice } from '@/lib/vendors/xsense-display';
@@ -258,17 +259,30 @@ export function computeHomeHealth(
 
   const safetyAlerts: HomeHealthSafetyAlert[] = [];
   for (const d of scopedDevices) {
-    if (!isXSenseSecurityDevice(d) && !isXiaomiSecurityOrHomeDevice(d)) continue;
-    const xs = extractXSenseSummary(d.lastRawStatus, locale);
-    const mi = extractXiaomiSummary(d.lastRawStatus, locale);
-    if (xs?.isAlert || mi?.isAlert) {
+    if (isXSenseSecurityDevice(d) || isXiaomiSecurityOrHomeDevice(d)) {
+      const xs = extractXSenseSummary(d.lastRawStatus, locale);
+      const mi = extractXiaomiSummary(d.lastRawStatus, locale);
+      if (xs?.isAlert || mi?.isAlert) {
+        const { roomName, roomColor } = resolveRoomMeta(d.roomId);
+        safetyAlerts.push({
+          id: d.id,
+          name: d.customName || d.name,
+          roomName,
+          roomColor,
+          label: xs?.alarmLabel ?? mi?.alertLabel ?? 'Alert',
+        });
+      }
+      continue;
+    }
+    const motion = extractMotionPresenceSummary(d, locale);
+    if (motion?.tamperAlert) {
       const { roomName, roomColor } = resolveRoomMeta(d.roomId);
       safetyAlerts.push({
         id: d.id,
         name: d.customName || d.name,
         roomName,
         roomColor,
-        label: xs?.alarmLabel ?? mi?.alertLabel ?? 'Alert',
+        label: motion.stateLabel,
       });
     }
   }
