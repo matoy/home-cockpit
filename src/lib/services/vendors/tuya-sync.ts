@@ -432,7 +432,7 @@ export async function syncTuyaAutomations(rawDevicesArg?: TuyaRawDevice[]): Prom
 
   if (!db) {
     const state = getDemoState();
-    if (res.automations.length > 0) {
+    if (res.automations.length > 0 || !res.warning) {
       state.automations = res.automations;
     }
     const baseMsg = `${res.automations.length} scénario(x) et automatisation(s) récupérés depuis Tuya Cloud.`;
@@ -451,6 +451,7 @@ export async function syncTuyaAutomations(rawDevicesArg?: TuyaRawDevice[]): Prom
       .values({
         id: item.id,
         homeId: item.homeId,
+        vendor: 'tuya',
         name: item.name,
         ruleType: item.ruleType as AutomationRuleType,
         enabled: item.enabled,
@@ -480,7 +481,11 @@ export async function syncTuyaAutomations(rawDevicesArg?: TuyaRawDevice[]): Prom
 
   if (res.automations.length > 0) {
     const syncedIds = res.automations.map((a) => a.id);
-    await db.delete(automations).where(notInArray(automations.id, syncedIds));
+    await db
+      .delete(automations)
+      .where(and(eq(automations.vendor, 'tuya'), notInArray(automations.id, syncedIds)));
+  } else if (!res.warning) {
+    await db.delete(automations).where(eq(automations.vendor, 'tuya'));
   }
 
   const baseMsg = `${res.automations.length} scénario(x) et automatisation(s) synchronisés avec Tuya Cloud.`;

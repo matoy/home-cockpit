@@ -261,6 +261,21 @@ function normalizeEffectiveTime(raw: Record<string, unknown>): AutomationEffecti
   };
 }
 
+export function isInternalTuyaSystemRule(
+  raw: Record<string, unknown>,
+  normalized: Pick<AutomationRecord, 'name' | 'conditions' | 'actions'>
+): boolean {
+  if (raw.is_deleted === true || raw.deleted === true) return true;
+  if (/^timo_cloud_hub_rule_/i.test(normalized.name)) return true;
+  if (
+    normalized.actions.length > 0 &&
+    normalized.actions.every((a) => a.executor?.toLowerCase() === 'alarm_parse')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function normalizeTuyaRule(
   raw: Record<string, unknown>,
   homeId: string,
@@ -298,7 +313,7 @@ export function normalizeTuyaRule(
     ? (raw.actions as Array<Record<string, unknown>>)
     : [];
 
-  return {
+  const normalized: AutomationRecord = {
     id,
     homeId,
     name,
@@ -311,4 +326,10 @@ export function normalizeTuyaRule(
     rawPayload: raw,
     syncedAt: nowIso,
   };
+
+  if (isInternalTuyaSystemRule(raw, normalized)) {
+    return null;
+  }
+
+  return normalized;
 }

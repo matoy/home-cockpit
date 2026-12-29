@@ -874,4 +874,94 @@ describe('tuya-client', () => {
     ]);
     expect(await fetchDeviceShadowProperties('hps-3')).toEqual([]);
   });
+
+  it('filters out internal Tuya system/cloud-hub rules and soft-deleted rules while keeping user rules', () => {
+    const nowIso = '2026-12-29T12:36:51.934Z';
+
+    // Exact hidden cloud-hub rule returned by Tuya Cloud API
+    expect(
+      normalizeTuyaRule(
+        {
+          id: '42cKWH322nMZahOE',
+          name: 'timo_cloud_hub_rule_cloud653ad59b5a629c002339ef5f',
+          type: 'automation',
+          enabled: true,
+          conditions: [
+            { entity_type: 1, entity_id: 'cloud653ad59b5a629c002339ef5f', expr: [] },
+            {
+              entity_type: 1,
+              entity_id: 'bf97f6d8bd18f37896g4nj',
+              expr: [{ status_code: 'presence_state', comparator: '==', status_value: 'presence' }],
+            },
+          ],
+          actions: [{ action_executor: 'alarm_parse', executor_property: {} }],
+        },
+        '21337561',
+        'automation',
+        nowIso
+      )
+    ).toBeNull();
+
+    // Any rule whose sole action executor is alarm_parse
+    expect(
+      normalizeTuyaRule(
+        {
+          id: 'sys-alarm-parse',
+          name: 'Internal security parser',
+          actions: [{ action_executor: 'alarm_parse', executor_property: {} }],
+        },
+        '21337561',
+        'automation',
+        nowIso
+      )
+    ).toBeNull();
+
+    // Soft-deleted flags
+    expect(
+      normalizeTuyaRule(
+        { id: 'del-1', name: 'Old rule', is_deleted: true, actions: [] },
+        '21337561',
+        'automation',
+        nowIso
+      )
+    ).toBeNull();
+    expect(
+      normalizeTuyaRule(
+        { id: 'del-2', name: 'Old rule 2', deleted: true, actions: [] },
+        '21337561',
+        'automation',
+        nowIso
+      )
+    ).toBeNull();
+
+    // Legitimate user rules remain intact
+    expect(
+      normalizeTuyaRule(
+        {
+          id: 'user-1',
+          name: 'Ouvre cloison matin',
+          type: 'automation',
+          enabled: true,
+          actions: [{ action_executor: 'dpIssue', dev_id: 'd1', executor_property: { switch_1: true } }],
+        },
+        '21337561',
+        'automation',
+        nowIso
+      )?.name
+    ).toBe('Ouvre cloison matin');
+    expect(
+      normalizeTuyaRule(
+        {
+          id: 'user-2',
+          name: 'Alarme vacances',
+          type: 'scene',
+          enabled: true,
+          actions: [{ action_executor: 'ruleEnable', entity_id: 'user-1' }],
+        },
+        '21337561',
+        'scene',
+        nowIso
+      )?.name
+    ).toBe('Alarme vacances');
+  });
 });

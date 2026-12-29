@@ -473,4 +473,61 @@ describe('vendor sync services: tuya, somfy, kasa (PGlite live DB)', () => {
     [row] = await ctx.db.select().from(devices).where(eq(devices.id, 'tuya-hps-shadow'));
     expect(row.lastBatteryPct).toBe(76);
   });
+
+  it('purges stale Tuya automations when subset remains or list is empty without warning, and preserves them on warning', async () => {
+    vi.mocked(tuyaClient.getTuyaConfig).mockReturnValue({
+      configured: true,
+      accessId: 'id',
+      accessSecret: 'sec',
+      region: 'eu',
+      userUid: 'u1',
+      baseUrl: 'https://openapi.tuyaeu.com',
+    });
+
+    const mkAuto = (id: string, name: string) => ({
+      id,
+      homeId: '21337561',
+      name,
+      ruleType: 'automation' as const,
+      enabled: true,
+      matchType: 'any' as const,
+      effectiveTime: null,
+      conditions: [],
+      actions: [],
+      rawPayload: { id, name },
+      syncedAt: new Date().toISOString(),
+    });
+
+    // Seed 2 rules (including one simulating previously imported phantom rule)
+    vi.mocked(tuyaClient.fetchTuyaAutomations).mockResolvedValueOnce({
+      automations: [mkAuto('r-keep', 'Ouvre cloison matin'), mkAuto('r-stale', 'timo_cloud_hub_rule_old')],
+    });
+    await syncTuyaAutomations();
+    expect((await ctx.db.select().from(automations)).map((a) => a.id).sort()).toEqual([
+      'r-keep',
+      'r-stale',
+    ]);
+
+    // Subset returned -> stale rule purged
+    vi.mocked(tuyaClient.fetchTuyaAutomations).mockResolvedValueOnce({
+      automations: [mkAuto('r-keep', 'Ouvre cloison matin')],
+    });
+    await syncTuyaAutomations();
+    expect((await ctx.db.select().from(automations)).map((a) => a.id)).toEqual(['r-keep']);
+
+    // Empty list WITH warning -> existing rule preserved (API error guard)
+    vi.mocked(tuyaClient.fetchTuyaAutomations).mockResolvedValueOnce({
+      automations: [],
+      warning: 'Transient API error',
+    });
+    await syncTuyaAutomations();
+    expect((await ctx.db.select().from(automations)).map((a) => a.id)).toEqual(['r-keep']);
+
+    // Empty list WITHOUT warning -> all Tuya rules purged
+    vi.mocked(tuyaClient.fetchTuyaAutomations).mockResolvedValueOnce({
+      automations: [],
+    });
+    await syncTuyaAutomations();
+    expect(await ctx.db.select().from(automations)).toEqual([]);
+  });
 });
