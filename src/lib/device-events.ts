@@ -2,6 +2,7 @@ import type { AppDatabase } from '@/db';
 import { deviceEvents } from '@/db/schema';
 import { extractCoverSummary } from '@/lib/covers-utils';
 import { extractMotionPresenceSummary, isTuyaMotionPresenceDevice } from '@/lib/motion-utils';
+import { LOW_BATTERY_THRESHOLD } from '@/lib/power-source';
 import { extractDaikinSummary, isDaikinHvacDevice } from '@/lib/vendors/daikin-display';
 import { extractXiaomiSummary, isXiaomiSecurityOrHomeDevice } from '@/lib/vendors/xiaomi-display';
 import { extractXSenseSummary, isXSenseSecurityDevice } from '@/lib/vendors/xsense-display';
@@ -212,8 +213,8 @@ export function diffDeviceStateEvents(params: {
 
   if (
     current.lastBatteryPct !== null &&
-    current.lastBatteryPct <= 20 &&
-    (previous.lastBatteryPct === null || previous.lastBatteryPct > 20)
+    current.lastBatteryPct <= LOW_BATTERY_THRESHOLD &&
+    (previous.lastBatteryPct === null || previous.lastBatteryPct > LOW_BATTERY_THRESHOLD)
   ) {
     for (const domain of domains) {
       pushEvent(events, {
@@ -222,7 +223,7 @@ export function diffDeviceStateEvents(params: {
         vendor,
         domain,
         eventType: 'low_battery',
-        severity: current.lastBatteryPct <= 10 ? 'critical' : 'warning',
+        severity: 'critical',
         summary: `Batterie faible (${Math.round(current.lastBatteryPct)}%)`,
         prevValue:
           previous.lastBatteryPct !== null ? `${Math.round(previous.lastBatteryPct)}%` : null,

@@ -4,6 +4,7 @@ import { alertEvents, devices, vendorConnections } from '@/db/schema';
 import { getDemoState } from '@/lib/demo-store';
 import { isBenignVendorNotice } from '@/lib/home-health';
 import { extractMotionPresenceSummary, isTuyaMotionPresenceDevice } from '@/lib/motion-utils';
+import { LOW_BATTERY_THRESHOLD, resolveDevicePowerSource } from '@/lib/power-source';
 import { mapDbDevice } from '@/lib/services/shared';
 import { VENDOR_REGISTRY } from '@/lib/vendors/registry';
 import { extractXiaomiSummary, isXiaomiSecurityOrHomeDevice } from '@/lib/vendors/xiaomi-display';
@@ -55,10 +56,10 @@ export function getAlertingConfigFromEnv(
   const cooldownMinutes =
     Number.isFinite(rawCooldown) && rawCooldown >= 5 ? Math.round(rawCooldown) : 180;
 
-  const rawBatt = Number(env.ALERT_LOW_BATTERY_PCT ?? 15);
+  const rawBatt = Number(env.ALERT_LOW_BATTERY_PCT ?? LOW_BATTERY_THRESHOLD);
   const lowBatteryPct = Number.isFinite(rawBatt)
     ? Math.min(50, Math.max(1, Math.round(rawBatt)))
-    : 15;
+    : LOW_BATTERY_THRESHOLD;
 
   const rawPeak = env.ALERT_POWER_PEAK_W ? Number(env.ALERT_POWER_PEAK_W) : NaN;
   const powerPeakW = Number.isFinite(rawPeak) && rawPeak > 0 ? rawPeak : null;
@@ -142,16 +143,19 @@ export function evaluateAlertCandidates(params: {
 
     if (!d.isMonitored) continue;
 
-    if (
-      d.lastBatteryPct !== null &&
-      Number.isFinite(d.lastBatteryPct) &&
-      d.lastBatteryPct <= lowBatteryPct
-    ) {
+    const powerInfo = resolveDevicePowerSource(d);
+    const belowCustomThreshold =
+      powerInfo.batteryPct !== null && powerInfo.batteryPct <= lowBatteryPct;
+    const hardwareLowAlarm = lowBatteryPct >= LOW_BATTERY_THRESHOLD && powerInfo.isLowBattery;
+    if (!powerInfo.isMains && (belowCustomThreshold || hardwareLowAlarm)) {
       candidates.push({
         dedupKey: `battery:${d.id}`,
-        severity: 'warning',
+        severity: 'critical',
         title: `Batterie faible : ${name}`,
-        message: `${name} est à ${Math.round(d.lastBatteryPct)} % (seuil ≤ ${lowBatteryPct} %)`,
+        message:
+          powerInfo.batteryPct !== null
+            ? `${name} est à ${Math.round(powerInfo.batteryPct)} % (seuil ≤ ${lowBatteryPct} %)`
+            : `${name} signale une alerte batterie faible`,
       });
     }
 

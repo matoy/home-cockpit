@@ -597,8 +597,45 @@ describe('computeNavTabBadges', () => {
     });
     expect(computeNavTabBadges(payload, 'fr').badges.security).toEqual({
       active: 2,
-      warning: 2,
+      warning: 1,
+      critical: 2,
+    });
+
+    // Live batttery typo DP triggers critical on both security and health; mains override clears both
+    const liveBattPayload = makePayload({
+      devices: [
+        makeDevice({
+          id: 'hps_live_batt',
+          name: 'Radar Couloir',
+          primaryVendor: 'tuya',
+          systems: ['tuya'],
+          category: 'motion',
+          tuyaCategory: 'hps',
+          lastBatteryPct: null,
+          dpConfig: { motion: { code: 'presence_state', scale: 1 } },
+          lastRawStatus: [
+            { code: 'presence_state', value: 'none' },
+            { code: 'batttery', value: 20 },
+          ],
+        }),
+      ],
+    });
+    expect(computeNavTabBadges(liveBattPayload, 'fr').badges.security).toEqual({
+      active: undefined,
+      warning: undefined,
       critical: 1,
     });
+    expect(computeNavTabBadges(liveBattPayload, 'fr').badges.health.critical).toBe(1);
+
+    const forcedMainsPayload = makePayload({
+      devices: [
+        makeDevice({
+          ...liveBattPayload.devices[0],
+          dpConfig: { motion: { code: 'presence_state', scale: 1 }, powerSource: 'mains' },
+        }),
+      ],
+    });
+    expect(computeNavTabBadges(forcedMainsPayload, 'fr').badges.security.critical).toBeUndefined();
+    expect(computeNavTabBadges(forcedMainsPayload, 'fr').badges.health.critical).toBeUndefined();
   });
 });

@@ -272,6 +272,32 @@ describe('computeHomeHealth', () => {
     expect(report.openWithHvacRooms[0]?.openSensors).toEqual(['Baie Salon']);
     expect(report.openWithHvacRooms[0]?.activeHvacUnits).toEqual(['Split Salon']);
     expect(report.totalIssues).toBe(4);
+
+    // Live raw DP batttery:20 is detected as critical; manual powerSource:'mains' excludes device
+    const overridePayload = makePayload({
+      devices: [
+        makeDevice({
+          id: 'liveBatt',
+          name: 'Radar Live',
+          category: 'motion',
+          tuyaCategory: 'hps',
+          lastBatteryPct: null,
+          lastRawStatus: [{ code: 'batttery', value: 20 }],
+        }),
+        makeDevice({
+          id: 'forcedMains',
+          name: 'Radar Secteur',
+          category: 'motion',
+          tuyaCategory: 'hps',
+          lastBatteryPct: 12,
+          dpConfig: { powerSource: 'mains' },
+        }),
+      ],
+    });
+    const overrideReport = computeHomeHealth(overridePayload, 'fr');
+    expect(overrideReport.criticalCount).toBe(1);
+    expect(overrideReport.lowBatteryDevices.map((d) => d.id)).toEqual(['liveBatt']);
+    expect(overrideReport.lowBatteryDevices[0]?.batteryPct).toBe(20);
   });
 
   it('marks status critical on safety alerts or vendor errors', () => {

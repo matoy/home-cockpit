@@ -27,7 +27,7 @@ import {
   type CoverKind,
   type CoverSummary,
 } from '@/lib/covers-utils';
-import { getBatteryTone } from '@/lib/power-source';
+import { getBatteryTone, resolveDevicePowerSource } from '@/lib/power-source';
 import { DeviceEventLogPanel } from './DeviceEventLogPanel';
 import { useI18n } from './I18nProvider';
 import type {
@@ -177,7 +177,13 @@ export function CoversTab({
       else unknownCount++;
 
       if (device.isOnline) onlineCount++;
-      if (summary.batteryPct !== null && summary.batteryPct <= 20) lowBatteryCount++;
+      const coverPower = resolveDevicePowerSource({
+        lastBatteryPct: summary.batteryPct,
+        dpConfig: device.dpConfig,
+        tuyaCategory: device.tuyaCategory,
+        lastRawStatus: device.lastRawStatus,
+      });
+      if (coverPower.isLowBattery) lowBatteryCount++;
       if (summary.rssiPct !== null && summary.rssiPct < 30) weakRssiCount++;
       if (summary.source === 'somfy') somfyCount++;
       else tuyaCount++;

@@ -1734,7 +1734,12 @@ describe('tariff-engine & dashboard aggregator', () => {
     expect(autoPayload.rules.length).toBe(1);
     expect(autoPayload.rules[0].diagnostics.some((d) => d.kind === 'missing_device')).toBe(true);
     expect(autoPayload.rules[0].diagnostics.some((d) => d.kind === 'offline_dependency')).toBe(true);
-    expect(autoPayload.rules[0].diagnostics.some((d) => d.kind === 'low_battery_dependency')).toBe(true);
+    expect(
+      autoPayload.rules[0].diagnostics.some(
+        (d) => d.kind === 'low_battery_dependency' && d.severity === 'error'
+      )
+    ).toBe(true);
+    expect(autoPayload.rules[0].health).toBe('warning');
 
     const allAutos = buildAutomationsPayload(
       [

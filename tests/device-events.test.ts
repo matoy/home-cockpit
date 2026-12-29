@@ -318,6 +318,34 @@ describe('device-events engine & cloud history parsers', () => {
     expect(contactTamper.some((e) => e.eventType === 'contact_closed')).toBe(true);
     expect(contactTamper.some((e) => e.eventType === 'contact_tamper')).toBe(true);
 
+    const midLowBatt = diffDeviceStateEvents({
+      deviceId: 'c_mid',
+      roomId: 1,
+      vendor: 'tuya',
+      occurredAt: now,
+      previous: {
+        name: 'Capteur',
+        primaryVendor: 'tuya',
+        category: 'motion',
+        tuyaCategory: 'hps',
+        isOnline: true,
+        lastBatteryPct: 50,
+        lastContactOpen: null,
+        lastRawStatus: [],
+      },
+      current: {
+        name: 'Capteur',
+        primaryVendor: 'tuya',
+        category: 'motion',
+        tuyaCategory: 'hps',
+        isOnline: true,
+        lastBatteryPct: 18,
+        lastContactOpen: null,
+        lastRawStatus: [],
+      },
+    });
+    expect(midLowBatt.some((e) => e.eventType === 'low_battery' && e.severity === 'critical')).toBe(true);
+
     // Somfy tilt change
     const tiltEvents = diffDeviceStateEvents({
       deviceId: 'sh1',

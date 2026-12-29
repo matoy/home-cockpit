@@ -64,9 +64,22 @@ function clampBatteryPct(raw: number): number {
   return Math.max(0, Math.min(100, Math.round(raw)));
 }
 
+export const LOW_BATTERY_THRESHOLD = 20;
+
+export function isBatteryLow(
+  batteryPct: number | null | undefined,
+  threshold = LOW_BATTERY_THRESHOLD
+): boolean {
+  return (
+    typeof batteryPct === 'number' &&
+    Number.isFinite(batteryPct) &&
+    batteryPct <= threshold
+  );
+}
+
 export function getBatteryTone(batteryPct: number | null): DevicePowerSourceTone {
   if (batteryPct === null || !Number.isFinite(batteryPct)) return 'slate';
-  if (batteryPct <= 20) return 'rose';
+  if (batteryPct <= LOW_BATTERY_THRESHOLD) return 'rose';
   if (batteryPct <= 40) return 'amber';
   return 'emerald';
 }
@@ -184,7 +197,7 @@ export function resolveDevicePowerSource(
 
   if (override === 'battery') {
     const effectivePct = storedPct ?? rawBatteryPct;
-    const isLowBattery = effectivePct !== null ? effectivePct <= 20 : rawLowBatteryAlarm;
+    const isLowBattery = effectivePct !== null ? effectivePct <= LOW_BATTERY_THRESHOLD : rawLowBatteryAlarm;
     return {
       kind: 'battery',
       batteryPct: effectivePct,
@@ -199,7 +212,7 @@ export function resolveDevicePowerSource(
       kind: 'battery',
       batteryPct: storedPct,
       isMains: false,
-      isLowBattery: storedPct <= 20,
+      isLowBattery: storedPct <= LOW_BATTERY_THRESHOLD,
       tone: getBatteryTone(storedPct),
     };
   }
@@ -219,7 +232,7 @@ export function resolveDevicePowerSource(
       kind: 'battery',
       batteryPct: rawBatteryPct,
       isMains: false,
-      isLowBattery: rawBatteryPct <= 20 || rawLowBatteryAlarm,
+      isLowBattery: rawBatteryPct <= LOW_BATTERY_THRESHOLD || rawLowBatteryAlarm,
       tone: getBatteryTone(rawBatteryPct),
     };
   }
@@ -274,9 +287,7 @@ export function computeConnectivityBatteryStats<T extends ConnectivityBatterySen
       s.batteryPct !== null && Number.isFinite(s.batteryPct)
   );
   const lowBatteryCount = batterySensors.filter(
-    (s) =>
-      Boolean(s.isLowBattery) ||
-      (s.batteryPct !== null && Number.isFinite(s.batteryPct) && s.batteryPct <= 20)
+    (s) => Boolean(s.isLowBattery) || isBatteryLow(s.batteryPct)
   ).length;
   const avgBatteryPct =
     withBattery.length > 0

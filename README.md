@@ -174,7 +174,7 @@ See [`.env.example`](.env.example) for the complete annotated template.
 | **Alerting** | `ALERT_WEBHOOK_URL`, `ALERT_WEBHOOK_SECRET` | Optional | Generic JSON POST webhook and optional `X-Home-Cockpit-Secret` header |
 | **Alerting** | `ALERT_TELEGRAM_BOT_TOKEN`, `ALERT_TELEGRAM_CHAT_ID` | Optional | Telegram Bot alert delivery |
 | **Alerting** | `ALERT_DISCORD_WEBHOOK_URL`, `ALERT_NTFY_URL`, `ALERT_NTFY_TOKEN` | Optional | Discord webhook and `ntfy` push alert delivery |
-| **Alerting** | `ALERT_COOLDOWN_MINUTES`, `ALERT_LOW_BATTERY_PCT`, `ALERT_POWER_PEAK_W` | Optional | Anti-spam cooldown (`180` min), low-battery threshold (`15%`), optional power peak alert (W) |
+| **Alerting** | `ALERT_COOLDOWN_MINUTES`, `ALERT_LOW_BATTERY_PCT`, `ALERT_POWER_PEAK_W` | Optional | Anti-spam cooldown (`180` min), low-battery threshold (`20%`), optional power peak alert (W) |
 | **Retention & Cron** | `METRICS_RAW_RETENTION_DAYS`, `METRICS_DAILY_RETENTION_DAYS`, `EVENTS_RETENTION_DAYS`, `COLLECTION_TIME_BUDGET_MS` | Optional | Auto-rollup (90d), metrics prune (730d), `device_events` prune (90d), cron time budget (45s) |
 
 ---

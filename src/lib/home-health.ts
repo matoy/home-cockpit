@@ -1,11 +1,15 @@
 import type { AppLocale } from '@/lib/i18n/types';
 import { extractMotionPresenceSummary } from '@/lib/motion-utils';
+import {
+  LOW_BATTERY_THRESHOLD,
+  resolveDevicePowerSource,
+} from '@/lib/power-source';
 import { extractDaikinSummary, isDaikinHvacDevice } from '@/lib/vendors/daikin-display';
 import { extractXiaomiSummary, isXiaomiSecurityOrHomeDevice } from '@/lib/vendors/xiaomi-display';
 import { extractXSenseSummary, isXSenseSecurityDevice } from '@/lib/vendors/xsense-display';
 import type { ComfortStatus, DashboardPayload, DeviceCategory, VendorId } from '@/types';
 
-export const LOW_BATTERY_THRESHOLD = 20;
+export { LOW_BATTERY_THRESHOLD };
 
 export interface HomeHealthLowBatteryItem {
   id: string;
@@ -128,23 +132,21 @@ export function computeHomeHealth(
   };
 
   const lowBatteryDevices: HomeHealthLowBatteryItem[] = scopedDevices
-    .filter(
-      (d): d is typeof d & { lastBatteryPct: number } =>
-        d.lastBatteryPct !== null &&
-        Number.isFinite(d.lastBatteryPct) &&
-        d.lastBatteryPct <= LOW_BATTERY_THRESHOLD
-    )
-    .map((d) => {
+    .flatMap((d) => {
+      const powerInfo = resolveDevicePowerSource(d);
+      if (!powerInfo.isLowBattery) return [];
       const { roomName, roomColor } = resolveRoomMeta(d.roomId);
-      return {
-        id: d.id,
-        name: d.customName || d.name,
-        roomName,
-        roomColor,
-        batteryPct: Math.round(d.lastBatteryPct),
-        isOnline: d.isOnline,
-        category: d.category,
-      };
+      return [
+        {
+          id: d.id,
+          name: d.customName || d.name,
+          roomName,
+          roomColor,
+          batteryPct: powerInfo.batteryPct ?? 0,
+          isOnline: d.isOnline,
+          category: d.category,
+        },
+      ];
     })
     .sort((a, b) => a.batteryPct - b.batteryPct || a.name.localeCompare(b.name));
 

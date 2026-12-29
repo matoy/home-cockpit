@@ -1,12 +1,9 @@
 import { doesCoverCountInBadge, extractCoverSummary } from '@/lib/covers-utils';
 import { isActiveClimateSensor } from '@/lib/device-utils';
-import {
-  computeHomeHealth,
-  LOW_BATTERY_THRESHOLD,
-  type HomeHealthReport,
-} from '@/lib/home-health';
+import { computeHomeHealth, type HomeHealthReport } from '@/lib/home-health';
 import type { AppLocale } from '@/lib/i18n/types';
 import { extractMotionPresenceSummary } from '@/lib/motion-utils';
+import { resolveDevicePowerSource } from '@/lib/power-source';
 import { extractDaikinSummary, isDaikinHvacDevice } from '@/lib/vendors/daikin-display';
 import { extractXiaomiSummary, isXiaomiSecurityOrHomeDevice } from '@/lib/vendors/xiaomi-display';
 import { extractXSenseSummary, isXSenseSecurityDevice } from '@/lib/vendors/xsense-display';
@@ -20,10 +17,6 @@ export interface NavTabBadgeCounts {
 }
 
 export type NavBadgesByTab = Record<TabId, NavTabBadgeCounts>;
-
-function isLowBattery(pct: number | null): boolean {
-  return pct !== null && Number.isFinite(pct) && pct <= LOW_BATTERY_THRESHOLD;
-}
 
 function isDeviceInScope(
   device: DeviceRecord,
@@ -72,7 +65,7 @@ export function computeNavTabBadges(
       continue;
     }
 
-    const lowBatt = isLowBattery(d.lastBatteryPct);
+    const lowBatt = resolveDevicePowerSource(d).isLowBattery;
 
     if (isActiveClimateSensor(d) && lowBatt) {
       climateCritical++;
@@ -119,14 +112,26 @@ export function computeNavTabBadges(
         if (motion.tamperAlert) {
           securityCritical++;
         }
-        if (lowBatt || (!d.isOnline && !d.ignoreOfflineAlert)) {
+        if (lowBatt) {
+          securityCritical++;
+        }
+        if (!d.isOnline && !d.ignoreOfflineAlert) {
           securityWarning++;
         }
       }
     }
   }
 
-  const contactsCritical = data.contacts.sensors.filter((s) => isLowBattery(s.batteryPct)).length;
+  const deviceById = new Map(data.devices.map((d) => [d.id, d]));
+  const contactsCritical = data.contacts.sensors.filter((s) => {
+    const dev = deviceById.get(s.deviceId);
+    return resolveDevicePowerSource({
+      lastBatteryPct: s.batteryPct,
+      dpConfig: dev?.dpConfig,
+      tuyaCategory: dev?.tuyaCategory,
+      lastRawStatus: dev?.lastRawStatus,
+    }).isLowBattery;
+  }).length;
 
   const connectedSystemsCount = data.vendors.filter(
     (v) => v.connected && (v.vendor !== 'google_home' || data.env.googleHomeApiEnabled)

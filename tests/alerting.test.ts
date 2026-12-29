@@ -62,7 +62,7 @@ describe('outbound alerting engine', () => {
     const empty = getAlertingConfigFromEnv({});
     expect(hasConfiguredAlertChannel(empty)).toBe(false);
     expect(empty.cooldownMinutes).toBe(180);
-    expect(empty.lowBatteryPct).toBe(15);
+    expect(empty.lowBatteryPct).toBe(20);
 
     const cfg = getAlertingConfigFromEnv({
       ALERT_WEBHOOK_URL: 'https://hooks.example.com/alert',
@@ -101,6 +101,12 @@ describe('outbound alerting engine', () => {
         }),
         makeDevice({ id: 'bat1', name: 'Contact Door', lastBatteryPct: 14 }),
         makeDevice({
+          id: 'batMains',
+          name: 'Forced Mains Sensor',
+          lastBatteryPct: 10,
+          dpConfig: { powerSource: 'mains' },
+        }),
+        makeDevice({
           id: 'offOld',
           name: 'Old Plug',
           isOnline: false,
@@ -137,6 +143,8 @@ describe('outbound alerting engine', () => {
     const keys = candidates.map((c) => c.dedupKey);
     expect(keys).toContain('safety:xs1');
     expect(keys).toContain('battery:bat1');
+    expect(keys).not.toContain('battery:batMains');
+    expect(candidates.find((c) => c.dedupKey === 'battery:bat1')?.severity).toBe('critical');
     expect(keys).toContain('offline:offOld');
     expect(keys).not.toContain('offline:offExempt');
     expect(keys).not.toContain('offline:offRecent');

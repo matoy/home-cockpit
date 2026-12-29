@@ -36,6 +36,7 @@ import {
   formatLocalizedAutomationDiagnostic,
   formatLocalizedTriggerCategory,
 } from '@/lib/automation-i18n';
+import { resolveDevicePowerSource } from '@/lib/power-source';
 import { useI18n } from './I18nProvider';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/fr';
 import type {
@@ -373,16 +374,18 @@ export function AutomationsTab({ data, onRefresh }: AutomationsTabProps) {
                         className={`w-full text-left rounded-xl border p-3 text-xs transition ${
                           isFocused
                             ? 'border-indigo-500 bg-indigo-950/30'
-                            : ins.severity === 'warning'
-                              ? 'border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/15'
-                              : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                            : ins.severity === 'error'
+                              ? 'border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/15'
+                              : ins.severity === 'warning'
+                                ? 'border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/15'
+                                : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-white">{ins.ruleName}</span>
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                              ins.kind === 'potential_conflict'
+                              ins.kind === 'potential_conflict' || ins.severity === 'error'
                                 ? 'bg-rose-500/20 text-rose-300'
                                 : ins.severity === 'warning'
                                   ? 'bg-amber-500/20 text-amber-300'
@@ -709,26 +712,31 @@ export function AutomationsTab({ data, onRefresh }: AutomationsTabProps) {
                                     </div>
                                   </div>
 
-                                  {dev && (
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      {dev.lastBatteryPct !== null && dev.lastBatteryPct <= 20 && (
-                                        <span
-                                          title={t('automations.lowBatteryTooltip', {
-                                            pct: dev.lastBatteryPct,
-                                          })}
-                                          className="inline-flex items-center gap-0.5 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300"
-                                        >
-                                          <BatteryWarning className="h-2.5 w-2.5" />
-                                          {dev.lastBatteryPct}%
-                                        </span>
-                                      )}
-                                      {dev.isOnline ? (
-                                        <Wifi className="h-3 w-3 text-emerald-400" />
-                                      ) : (
-                                        <WifiOff className="h-3 w-3 text-rose-400" />
-                                      )}
-                                    </div>
-                                  )}
+                                  {dev && (() => {
+                                    const triggerPower = resolveDevicePowerSource(dev);
+                                    return (
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        {triggerPower.isLowBattery && (
+                                          <span
+                                            title={t('automations.lowBatteryTooltip', {
+                                              pct: triggerPower.batteryPct ?? 0,
+                                            })}
+                                            className="inline-flex items-center gap-0.5 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300"
+                                          >
+                                            <BatteryWarning className="h-2.5 w-2.5" />
+                                            {triggerPower.batteryPct !== null
+                                              ? `${triggerPower.batteryPct}%`
+                                              : t('common.batteryUnknownLabel')}
+                                          </span>
+                                        )}
+                                        {dev.isOnline ? (
+                                          <Wifi className="h-3 w-3 text-emerald-400" />
+                                        ) : (
+                                          <WifiOff className="h-3 w-3 text-rose-400" />
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               );
                             })}

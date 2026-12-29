@@ -1,3 +1,4 @@
+import { LOW_BATTERY_THRESHOLD, resolveDevicePowerSource } from '../power-source';
 import { normalizeSystems } from '../vendors/registry';
 import type {
   AutomationDeviceRef,
@@ -36,6 +37,7 @@ export function buildAutomationsPayload(
       };
     }
     const room = dev.roomId !== null ? roomMap.get(dev.roomId) : undefined;
+    const powerInfo = resolveDevicePowerSource(dev);
     return {
       deviceId: dev.id,
       name: dev.customName || dev.name,
@@ -43,7 +45,7 @@ export function buildAutomationsPayload(
       roomName: room?.name ?? 'Non assignée',
       roomColor: room?.color ?? '#64748b',
       isOnline: dev.isOnline,
-      batteryPct: dev.lastBatteryPct,
+      batteryPct: powerInfo.batteryPct,
       foundInInventory: true,
     };
   };
@@ -113,15 +115,21 @@ export function buildAutomationsPayload(
     }
 
     for (const trig of triggerDevices) {
-      if (rule.enabled && trig.foundInInventory && trig.batteryPct !== null && trig.batteryPct <= 20) {
+      if (!rule.enabled || !trig.foundInInventory) continue;
+      const trigDev = deviceMap.get(trig.deviceId);
+      const isLowBatt = trigDev
+        ? resolveDevicePowerSource(trigDev).isLowBattery
+        : trig.batteryPct !== null && trig.batteryPct <= LOW_BATTERY_THRESHOLD;
+      if (isLowBatt) {
+        const pctLabel = trig.batteryPct ?? 0;
         diagnostics.push({
           id: `${rule.id}-battery-${trig.deviceId}`,
           ruleId: rule.id,
           ruleName: rule.name,
-          severity: 'warning',
+          severity: 'error',
           kind: 'low_battery_dependency',
-          message: `Pile faible (${trig.batteryPct}%) sur le déclencheur « ${trig.name} ».`,
-          params: { batteryPct: trig.batteryPct, name: trig.name },
+          message: `Pile faible (${pctLabel}%) sur le déclencheur « ${trig.name} ».`,
+          params: { batteryPct: pctLabel, name: trig.name },
         });
       }
     }
@@ -144,7 +152,11 @@ export function buildAutomationsPayload(
       triggerDevices,
       targetDevices,
       diagnostics,
-      health: !rule.enabled ? 'disabled' : diagnostics.some((d) => d.severity === 'warning') ? 'warning' : 'healthy',
+      health: !rule.enabled
+        ? 'disabled'
+        : diagnostics.some((d) => d.severity === 'warning' || d.severity === 'error')
+          ? 'warning'
+          : 'healthy',
     };
   });
 
